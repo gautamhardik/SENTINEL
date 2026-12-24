@@ -44,11 +44,11 @@ Turn a payment into a glass marble, send it down a roller coaster above the clou
 
 <br clear="right">
 
-| 🏁 Straight through | 🛸 With a chaperone | 🪤 Held | 💥 Stopped |
+| 🏁 **Through** | 🛸 **Watched** | 🪤 **Held** | 💥 **Stopped** |
 | :---: | :---: | :---: | :---: |
-| <img src="docs/assets/end_approved.jpg" alt="Approved"> | <img src="docs/assets/end_monitored.jpg" alt="Approved and watched"> | <img src="docs/assets/end_held.jpg" alt="Held for a person"> | <img src="docs/assets/end_declined.jpg" alt="Declined"> |
+| <img width="200" src="docs/assets/end_approved.jpg" alt="Approved"> | <img width="200" src="docs/assets/end_monitored.jpg" alt="Approved and watched"> | <img width="200" src="docs/assets/end_held.jpg" alt="Held for a person"> | <img width="200" src="docs/assets/end_declined.jpg" alt="Declined"> |
 | below 0.97% | from 0.97% | from 2.42% | from 75% |
-| `APPROVE` | `MONITOR` | `HOLD_FOR_MANUAL_INVESTIGATION` | `DECLINE_IMMEDIATELY` |
+| approve | approve, keep an eye on it | hold for a person | decline |
 
 It also works on a phone, with only a keyboard, without motion, and without 3D. The sky, the clouds, the glass and every sound are drawn or played by code; there is not one model, texture or sound file.
 
