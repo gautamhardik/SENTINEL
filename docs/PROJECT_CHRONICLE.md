@@ -24,12 +24,12 @@
 | Key external rules / decisions | None recorded |
 
 ## 2. Current State & Next Steps
-**Live / pending:** website `https://sentinelhg.vercel.app` (Vercel project `sentinel`), API `https://sentinel-api-omega.vercel.app` (project `sentinel-api`), database Neon `sentinel-db` (free plan). The old Railway API still runs but nothing uses it.
+**Live / pending:** website `https://sentinelhg.vercel.app` (Vercel project `sentinel`), API `https://sentinel-api-omega.vercel.app` (project `sentinel-api`), database Neon `sentinel-db` (free plan). The old Railway API is broken (502) and nothing uses it.
 
 **Prioritised queue:**
-1. **[P1]** Remove the old Railway service and old Vercel deployments (needs the owner's confirmation).
+1. **[P1]** Owner deletes the old Railway project `perceptive-exploration` on railway.com (save its database first if it has one worth keeping).
 
-**Open decisions for the owner:** permanent deletion of the old Railway service and deployments.
+**Open decisions for the owner:** none.
 
 ## 3. Methodology — How the System Works Now
 | Stage / component | What it does | Origin | File |
@@ -153,7 +153,8 @@ docker compose up --build --wait              # needs .env with two secrets
 - **Published:** branch `release/v2.0.0`, pull request https://github.com/gautamhardik/SENTINEL/pull/1; GitHub checks passed (backend 1 min 6 s, frontend 39 s). README looked at on GitHub. Release `v2.0.0` with both film files. Every narrated line was understood in the final mix.
 - **After the merge (2026-12-24, 13:18 UTC):** `main` is live on both Vercel projects (`sentinel-api` is now connected to GitHub too). Film plays at `https://sentinelhg.vercel.app/film`. Through the live site in a browser: transfer 2.1%, repeated at once 86%. My 78 test payments were deleted from Neon; two new ones (`FIRST_*`) remain from that last check.
 - **Problem and cause:** the workflow `docker.yml` had never run, because a colon in an unquoted command made the file invalid. Fixed in `fix/docker-workflow`.
-- **Old version, what is left:** Railway service `perceptive-exploration` / SENTINEL: it tried to deploy the new code, failed and now answers 502; it also marks commits on GitHub as failed. Three website deployments from August 2026 and the old variables of the Vercel project `sentinel`. Deleting them for good needs the owner's confirmation.
+- **Old version removed (owner confirmed on 2026-12-24):** six website deployments of 13 and 15 August 2026 and 13 old variables of the Vercel project `sentinel` (old database access, `NEXT_PUBLIC_API_URL`, others) deleted for good; none had a live address. The variables left are `BACKEND_API_URL` and `SENTINEL_API_KEY`. Docker workflow fixed, first run passed (pull request 2).
+- **Still there:** Railway project `perceptive-exploration`; its API answers 502 and it marks commits on GitHub as failed. Only the owner can delete it, on railway.com.
 - **Final checks:** 187 tests pass in one run on the final code (55 / 69 / 63); ruff, mypy, types and lint clean. Engine on this laptop with PostgreSQL in Docker: median 42 ms, 95% 100 ms (`reports/benchmark_metrics.json`). Live site: 40 payments in a row, median 0.30 s, 95% 0.91 s, slowest 7.4 s. The old HTTP load results (`reports/api_load.json`) were removed because they belong to the old model.
 - **Deployed:** API with v2.0.0 and the new website to production on Vercel. Through `https://sentinelhg.vercel.app`: cheque 0.06%, transfer 2.08%, repeat at once 86.32%, circle 2.96% on the fourth payment, wrong content type 415; 0.49 to 1.09 s each.
 - **Display faults shown by the new model, fixed:** the scale was linear, so the marks at 1% and 2.4% overlapped (now four equal parts, `placeOnScale` in `mapper.ts`); several features repeated the same reason (now merged by `reasonsOf`, impacts added); `amount_zscore` was shown as "-0". `~` API returns up to 25 drivers instead of 5 so that the app can group them; the investigator card keeps 5. 75 API, batch and unit tests pass; types and lint clean. Seen in screenshots.
