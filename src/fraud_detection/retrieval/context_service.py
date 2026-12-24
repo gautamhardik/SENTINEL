@@ -1,83 +1,52 @@
 """
-ContextService unifying HistoryRepository queries and champion reference priors into a focused HistoricalContext container.
+ContextService: combines stored history with the population baseline exported at training time.
 """
 from typing import Any, Dict, List, Optional
 
-import pandas as pd
-
-from fraud_detection.core.contracts import HistoricalContext, RawTransaction
-from fraud_detection.history.repository import HistoryRepository
+from fraud_detection.core.contracts import HistoricalContext, PopulationStats, RawTransaction
+from fraud_detection.history.repository import HistoryRepository, PriorState
 
 
 class ContextService:
-    """Orchestrates historical transaction retrieval and champion reference priors assembly."""
+    """Builds the HistoricalContext used by the feature builders."""
 
-    def __init__(
-        self,
-        repository: HistoryRepository,
-        reference_priors: Optional[Dict[str, Any]] = None
-    ):
+    def __init__(self, repository: HistoryRepository, reference_priors: Optional[Dict[str, Any]] = None):
         self.repository = repository
         self.reference_priors = reference_priors or {}
 
     def get_context_for_transaction(self, raw_tx: RawTransaction) -> HistoricalContext:
-        """Fetches historical context for a single raw transaction."""
-        sender_id = str(raw_tx.From_Account)
-        receiver_id = str(raw_tx.To_Account)
+        """Reads the context of a transaction without recording it."""
+        return self._to_context(raw_tx, self.repository.read_state(raw_tx))
 
-        sender_hist = self.repository.get_account_history([sender_id])
-        receiver_hist = self.repository.get_receiver_history([receiver_id])
+    def record_and_get_contexts(self, raw_transactions: List[RawTransaction]) -> List[HistoricalContext]:
+        """Reads the context of each transaction and records it, atomically and in the given order."""
+        states = self.repository.read_state_and_record(raw_transactions)
+        return [self._to_context(tx, state) for tx, state in zip(raw_transactions, states)]
 
-        # Filter out current transaction if it happens to be in DB already to prevent leakage
-        if not sender_hist.empty and "transaction_key" in sender_hist.columns:
-            sender_hist = sender_hist[sender_hist["transaction_key"].astype(str) != str(raw_tx.transaction_id)]
-        if not receiver_hist.empty and "transaction_key" in receiver_hist.columns:
-            receiver_hist = receiver_hist[receiver_hist["transaction_key"].astype(str) != str(raw_tx.transaction_id)]
-
-        is_cold_sender = sender_hist.empty
-        is_cold_receiver = receiver_hist.empty
-
+    def _to_context(self, tx: RawTransaction, state: PriorState) -> HistoricalContext:
+        warnings = []
+        if state.later_sender_transactions:
+            warnings.append(
+                f"Timestamp is earlier than {state.later_sender_transactions} transaction(s) already recorded for "
+                "this sender."
+            )
         return HistoricalContext(
-            sender_history=sender_hist,
-            receiver_history=receiver_hist,
+            sender=state.sender,
+            receiver=state.receiver,
+            population=self._with_baseline(tx, state.population),
             reference_priors=self.reference_priors,
-            is_cold_start_sender=is_cold_sender,
-            is_cold_start_receiver=is_cold_receiver
+            warnings=warnings,
         )
 
-    def get_context_batch(self, raw_transactions: List[RawTransaction]) -> List[HistoricalContext]:
-        """Fetches context for batch transactions using unique account deduplication for maximum query efficiency."""
-        unique_senders = list(set(str(tx.From_Account) for tx in raw_transactions))
-        unique_receivers = list(set(str(tx.To_Account) for tx in raw_transactions))
-
-        all_sender_hist = self.repository.get_account_history(unique_senders)
-        all_receiver_hist = self.repository.get_receiver_history(unique_receivers)
-
-        contexts = []
-        for tx in raw_transactions:
-            sender_id = str(tx.From_Account)
-            receiver_id = str(tx.To_Account)
-
-            if not all_sender_hist.empty:
-                s_hist = all_sender_hist[all_sender_hist["From_Account"].astype(str) == sender_id]
-                if "transaction_key" in s_hist.columns:
-                    s_hist = s_hist[s_hist["transaction_key"].astype(str) != str(tx.transaction_id)]
-            else:
-                s_hist = pd.DataFrame()
-
-            if not all_receiver_hist.empty:
-                r_hist = all_receiver_hist[all_receiver_hist["To_Account"].astype(str) == receiver_id]
-                if "transaction_key" in r_hist.columns:
-                    r_hist = r_hist[r_hist["transaction_key"].astype(str) != str(tx.transaction_id)]
-            else:
-                r_hist = pd.DataFrame()
-
-            contexts.append(HistoricalContext(
-                sender_history=s_hist,
-                receiver_history=r_hist,
-                reference_priors=self.reference_priors,
-                is_cold_start_sender=s_hist.empty,
-                is_cold_start_receiver=r_hist.empty
-            ))
-
-        return contexts
+    def _with_baseline(self, tx: RawTransaction, live: PopulationStats) -> PopulationStats:
+        """Adds the totals seen in training, so that the ratios continue from where training stopped."""
+        base = self.reference_priors.get("population_baseline", {})
+        overall = base.get("all", {})
+        return PopulationStats(
+            bank_count=live.bank_count + base.get("bank", {}).get(tx.From_Bank, 0),
+            format_count=live.format_count + base.get("format", {}).get(tx.Payment_Format, 0),
+            currency_count=live.currency_count + base.get("currency", {}).get(tx.Payment_Currency, 0),
+            total_count=live.total_count + overall.get("count", 0),
+            amount_sum=live.amount_sum + overall.get("amount_sum", 0.0),
+            amount_sum_sq=live.amount_sum_sq + overall.get("amount_sum_sq", 0.0),
+        )

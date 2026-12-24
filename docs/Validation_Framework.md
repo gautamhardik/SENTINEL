@@ -1,42 +1,16 @@
-# 🛡️ Sentinel Risk Engine — Validation & Verification Framework
+# Input validation
 
----
+| Step | Where | What is checked | Result if it fails |
+| :--- | :--- | :--- | :--- |
+| 1 | `api/app.py` | Body size (1 MB) and Content-Length header | 413, 411 |
+| 2 | `api/dependencies.py` | API key, rate limit | 401, 429 |
+| 3 | `api/schemas.py` | All 11 fields present and no others; lengths; amounts finite, above 0 and at most 10¹²; known formats and currencies; ISO 8601 time, at most 5 minutes in the future and, if configured, not too old | 422 |
+| 4 | `history/repository.py` | The transaction id was not used for a different transaction | 409 |
+| 5 | `feature_service/` and `preprocessing/` | All 61 features are produced and finite | 500, logged with the request id |
+| 6 | `calibration/` and `thresholding/` | The score is finite, and the calibrator was fitted on probabilities | 500 |
 
-## 1. Executive Summary
+Nothing is filled in: a missing value, an unknown category or an unreadable timestamp is always an error.
 
-The **Sentinel Validation Framework** defines the verification rules, payload guards, and contract integrity checks that guarantee deterministic, production-safe predictions across all transaction inputs.
+`is_amount_outlier` and all other derived values are computed by the server. A client that sends them gets a 422.
 
----
-
-## 2. Validation Layers
-
-```mermaid
-graph LR
-    Input["Raw Client Request"] --> Layer1["Layer 1: FastAPI Pydantic Schema Validation"]
-    Layer1 --> Layer2["Layer 2: Backend Outlier Derivation Guard"]
-    Layer2 --> Layer3["Layer 3: 61-Feature Ordering & Range Verification"]
-    Layer3 --> Layer4["Layer 4: 4-Tier Business Decision Policy Evaluation"]
-    Layer4 --> Response["Calibrated Response JSON"]
-```
-
----
-
-## 3. Detailed Validation Rules
-
-### Layer 1: Pydantic Payload Contract Guard
-- **`transaction_id`**: String, required, non-empty.
-- **`Timestamp`**: Valid ISO 8601 string (`YYYY-MM-DDTHH:MM:SS`).
-- **`From_Account` & `To_Account`**: Non-empty account strings.
-- **`From_Bank` & `To_Bank`**: Non-empty institution strings.
-- **`Amount_Paid` & `Amount_Received`**: Float64, strictly $> 0.0$.
-- **`Payment_Format`**: Must belong to `['Wire Transfer', 'ACH Outbound', 'Cheque', 'Credit Card', 'Cash Deposit']`.
-- **`Payment_Currency` & `Receiving_Currency`**: Must belong to `['USD', 'EUR', 'GBP', 'CAD', 'AUD']`.
-
-### Layer 2: Outlier & Cross-Currency Derivation Guard
-- **`is_amount_outlier`**: Automatically set to `1.0` if `Amount_Paid > 10000.0` else `0.0`.
-- **`is_cross_currency`**: Automatically set to `1.0` if `Payment_Currency != Receiving_Currency` else `0.0`.
-- **Client Contract Protection**: Client CANNOT pass `is_amount_outlier`, model probabilities, thresholds, or SHAP values.
-
-### Layer 3: Feature Order & Schema Alignment
-- Enforces strict 61-feature vector ordering matching `models/champion/feature_order_v1.json`.
-- Missing historical account values default safely to $0.0$ or baseline median values.
+Python callers of `PredictionEngine` pass through steps 4 to 6, and through the checks in `core/contracts.py` instead of steps 1 to 3.

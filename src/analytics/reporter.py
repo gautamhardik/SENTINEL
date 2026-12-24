@@ -32,7 +32,6 @@ class AnalyticsReporter:
             "phase_name": "Phase 3 — Enterprise Fraud Analytics & SQL Intelligence",
             "timestamp": datetime.now().isoformat(),
             "business_queries_count": len(analytics_results),
-            "reporting_views_count": 12,
             "window_functions_used": [
                 "ROW_NUMBER",
                 "RANK",

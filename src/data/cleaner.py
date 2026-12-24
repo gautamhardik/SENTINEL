@@ -37,7 +37,7 @@ def _assign_transaction_ids(df: pl.DataFrame) -> Tuple[pl.DataFrame, Dict[str, A
     cols = ["TransactionID"] + [c for c in df.columns if c != "TransactionID"]
     df = df.select(cols)
     log_entry = {
-        "Step": "2. Assign TransactionID",
+        "Step": "5. Assign TransactionID",
         "Rows Affected": df.height,
         "Action": "Generated sequence TransactionIDs",
         "Reason": "Guarantees primary key uniqueness across pipeline"
@@ -51,7 +51,7 @@ def _trim_strings(df: pl.DataFrame) -> Tuple[pl.DataFrame, Dict[str, Any]]:
     exprs = [pl.col(c).str.strip_chars().alias(c) for c in string_cols]
     df = df.with_columns(exprs)
     log_entry = {
-        "Step": "3. Trim Whitespace",
+        "Step": "2. Trim Whitespace",
         "Rows Affected": f"{len(string_cols)} columns",
         "Action": "Stripped leading & trailing whitespace",
         "Reason": "Prevents join mismatches and aggregation errors"
@@ -61,14 +61,17 @@ def _trim_strings(df: pl.DataFrame) -> Tuple[pl.DataFrame, Dict[str, Any]]:
 
 def _parse_datetime(df: pl.DataFrame) -> Tuple[pl.DataFrame, Dict[str, Any]]:
     """Helper 4: Parses string timestamps to Datetime ISO."""
+    unparsed = 0
     if "Timestamp" in df.columns and df["Timestamp"].dtype == pl.Utf8:
+        already_null = df["Timestamp"].null_count()
         df = df.with_columns(
             pl.col("Timestamp").str.to_datetime(format=EXPECTED_DATETIME_FORMAT, strict=False).alias("Timestamp")
         )
+        unparsed = df["Timestamp"].null_count() - already_null
     log_entry = {
-        "Step": "4. Cast Datetime",
+        "Step": "3. Cast Datetime",
         "Rows Affected": df.height,
-        "Action": f"Parsed string timestamps using {EXPECTED_DATETIME_FORMAT}",
+        "Action": f"Parsed string timestamps using {EXPECTED_DATETIME_FORMAT}; {unparsed} could not be parsed",
         "Reason": "Enables temporal windowing and time-series feature engineering"
     }
     return df, log_entry
@@ -76,10 +79,10 @@ def _parse_datetime(df: pl.DataFrame) -> Tuple[pl.DataFrame, Dict[str, Any]]:
 
 def _remove_duplicates(df: pl.DataFrame, initial_rows: int) -> Tuple[pl.DataFrame, Dict[str, Any], int]:
     """Helper 5: Removes exact duplicate rows."""
-    df_clean = df.unique()
+    df_clean = df.unique(maintain_order=True)
     removed_dups = initial_rows - df_clean.height
     log_entry = {
-        "Step": "5. Remove Duplicates",
+        "Step": "4. Remove Duplicates",
         "Rows Affected": removed_dups,
         "Action": "Pruned identical transaction rows",
         "Reason": "Eliminates double-counted logging artifacts"
@@ -142,9 +145,6 @@ def clean_transaction_data(df: pl.DataFrame) -> Tuple[pl.DataFrame, Dict[str, An
     df_clean, log1 = _normalize_column_names(df)
     decision_log.append(log1)
 
-    df_clean, log2 = _assign_transaction_ids(df_clean)
-    decision_log.append(log2)
-
     df_clean, log3 = _trim_strings(df_clean)
     decision_log.append(log3)
 
@@ -153,6 +153,10 @@ def clean_transaction_data(df: pl.DataFrame) -> Tuple[pl.DataFrame, Dict[str, An
 
     df_clean, log5, removed_dups = _remove_duplicates(df_clean, initial_rows)
     decision_log.append(log5)
+
+    # Ids come after deduplication: with a fresh id on every row, no two rows would ever be equal.
+    df_clean, log2 = _assign_transaction_ids(df_clean)
+    decision_log.append(log2)
 
     df_clean, log6 = _flag_amount_outliers(df_clean)
     decision_log.append(log6)

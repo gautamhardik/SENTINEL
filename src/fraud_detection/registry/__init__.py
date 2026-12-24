@@ -1,65 +1,60 @@
 """
-ArtifactLoader with Singleton / LRU Caching to ensure model assets load once into memory.
+Artifact loader: reads the verified model artifacts into memory.
 """
 import json
-from functools import lru_cache
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 import joblib
 
 from fraud_detection.artifacts import ArtifactManager
+from fraud_detection.core.contracts import RAW_FIELDS
 from fraud_detection.exceptions import ArtifactNotFoundError
 
 
 class ArtifactLoader:
-    """Loads champion model binaries, calibrators, preprocessors, and metadata assets once into memory."""
+    """Loads the champion artifacts once and keeps them."""
 
-    def __init__(self, manager: ArtifactManager = None):
-        self.manager = manager if manager else ArtifactManager()
+    def __init__(self, manager: Optional[ArtifactManager] = None):
+        self.manager = manager or ArtifactManager()
+        self._assets: Optional[Dict[str, Any]] = None
 
-    @lru_cache(maxsize=1)
     def load_assets(self) -> Dict[str, Any]:
-        """Loads and caches all versioned binaries and JSON metadata."""
+        if self._assets is None:
+            self._assets = self._load()
+        return self._assets
+
+    def _load(self) -> Dict[str, Any]:
+        threshold = self._read_json("threshold")
+        if "optimal_threshold" not in threshold:
+            raise ArtifactNotFoundError("The threshold artifact has no 'optimal_threshold'.")
+        model = self._read_joblib("model")
+        if hasattr(model, "set_params") and "n_jobs" in model.get_params():
+            model.set_params(n_jobs=1)  # requests are small; a thread pool per request only adds latency
+        return {
+            "model": model,
+            "preprocessor": self._read_joblib("preprocessing"),
+            "calibrator": self._read_joblib("calibrator"),
+            "optimal_threshold": float(threshold["optimal_threshold"]),
+            "tier_thresholds": {
+                name: float(threshold[name]) for name in ("monitoring_threshold", "critical_threshold")
+                if name in threshold
+            },
+            "metadata": {**self._read_json("metadata"), "version": self.manager.version},
+            "feature_order": self._read_json("feature_order"),
+            "reference_priors": self._read_json("reference_priors"),
+            "raw_features": list(RAW_FIELDS),
+        }
+
+    def _read_json(self, key: str) -> Any:
+        path = self.manager.get_path(key)
         try:
-            model = joblib.load(self.manager.model_path)
-            preprocessor = joblib.load(self.manager.preprocessor_path)
-            calibrator = joblib.load(self.manager.calibrator_path)
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ArtifactNotFoundError(f"Cannot read artifact '{key}': {exc}") from exc
 
-            with open(self.manager.threshold_path, "r", encoding="utf-8") as f:
-                threshold_data = json.load(f)
-
-            with open(self.manager.metadata_path, "r", encoding="utf-8") as f:
-                metadata = json.load(f)
-
-            with open(self.manager.feature_schema_path, "r", encoding="utf-8") as f:
-                feature_schema = json.load(f)
-
-            with open(self.manager.feature_order_path, "r", encoding="utf-8") as f:
-                feature_order = json.load(f)
-
-            reference_priors = {}
-            if hasattr(self.manager, "reference_priors_path") and self.manager.reference_priors_path.exists():
-                with open(self.manager.reference_priors_path, "r", encoding="utf-8") as f:
-                    reference_priors = json.load(f)
-
-            raw_features = feature_schema.get("raw_features")
-            if not raw_features:
-                raw_features = [
-                    "transaction_id", "Timestamp", "From_Account", "To_Account",
-                    "From_Bank", "To_Bank", "Amount_Paid", "Amount_Received",
-                    "Payment_Format", "Payment_Currency", "Receiving_Currency"
-                ]
-
-            return {
-                "model": model,
-                "preprocessor": preprocessor,
-                "calibrator": calibrator,
-                "optimal_threshold": float(threshold_data.get("optimal_threshold", 0.26)),
-                "metadata": metadata,
-                "feature_schema": feature_schema,
-                "feature_order": feature_order,
-                "reference_priors": reference_priors,
-                "raw_features": raw_features
-            }
-        except Exception as e:
-            raise ArtifactNotFoundError(f"Error loading versioned assets from registry: {str(e)}")
+    def _read_joblib(self, key: str) -> Any:
+        path = self.manager.get_path(key)
+        try:
+            return joblib.load(path)
+        except Exception as exc:  # unpickling can raise almost anything
+            raise ArtifactNotFoundError(f"Cannot load artifact '{key}': {exc}") from exc

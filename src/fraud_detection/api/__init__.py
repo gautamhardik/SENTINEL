@@ -1,6 +1,3 @@
 """
-FastAPI Serving Module for Enterprise Fraud Detection Engine.
+HTTP API. Run it with: uvicorn fraud_detection.api.app:app
 """
-from fraud_detection.api.app import app, get_engine
-
-__all__ = ["app", "get_engine"]

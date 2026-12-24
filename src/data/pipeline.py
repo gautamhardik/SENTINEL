@@ -144,10 +144,13 @@ class DataValidationPipeline:
         after_dups = 0
 
         def calc_reduction(before: float, after: float) -> str:
-            if before == 0: return "0.0% Change"
+            if before == 0:
+                return "0.0% Change"
             pct = round(((before - after) / before) * 100, 2)
-            if pct > 0: return f"{pct}% Reduction"
-            elif pct < 0: return f"{abs(pct)}% Increase"
+            if pct > 0:
+                return f"{pct}% Reduction"
+            elif pct < 0:
+                return f"{abs(pct)}% Increase"
             return "0.0% Change"
 
         before_after_df = pl.DataFrame([

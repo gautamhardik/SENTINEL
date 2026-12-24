@@ -1,28 +1,26 @@
 """
-Subsecond Telemetry and Latency Profiler Module.
+Per-stage latency measurement.
 """
 import time
-from typing import Any, Dict
+from contextlib import contextmanager
+from typing import Dict, Iterator
 
 
 class LatencyProfiler:
-    """Tracks stage-by-stage inference latency in milliseconds."""
+    """Measures stage and total latency in milliseconds with a monotonic clock."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.stage_latencies: Dict[str, float] = {}
-        self.total_start: float = time.time()
-        self._current_stage: str = ""
-        self._stage_start: float = 0.0
+        self._start = time.perf_counter()
 
-    def start_stage(self, name: str) -> None:
-        self._current_stage = name
-        self._stage_start = time.time()
-
-    def end_stage(self, name: str) -> float:
-        duration = round((time.time() - self._stage_start) * 1000.0, 4)
-        self.stage_latencies[name] = duration
-        return duration
+    @contextmanager
+    def stage(self, name: str) -> Iterator[None]:
+        started = time.perf_counter()
+        try:
+            yield
+        finally:
+            self.stage_latencies[name] = round((time.perf_counter() - started) * 1000.0, 4)
 
     @property
     def total_latency_ms(self) -> float:
-        return round((time.time() - self.total_start) * 1000.0, 4)
+        return round((time.perf_counter() - self._start) * 1000.0, 4)

@@ -7,7 +7,7 @@ SELECT
     COUNT(*) AS total_transactions,
     SUM(f.amount_paid) AS total_volume_paid,
     SUM(f.is_laundering) AS total_fraud_transactions,
-    ROUND((SUM(f.is_laundering)::FLOAT / COUNT(*)) * 100, 2) AS daily_fraud_rate_pct
+    ROUND((SUM(f.is_laundering) * 1.0 / COUNT(*)) * 100, 2) AS daily_fraud_rate_pct
 FROM fact_transactions f
 JOIN dim_time t ON f.time_key = t.time_key
 GROUP BY t.full_timestamp::DATE;
@@ -49,7 +49,7 @@ SELECT
     COUNT(f.transaction_key) AS total_processed_transactions,
     SUM(f.amount_paid) AS total_processed_volume,
     SUM(f.is_laundering) AS total_fraud_cases,
-    ROUND((SUM(f.is_laundering)::FLOAT / COUNT(f.transaction_key)) * 100, 2) AS bank_fraud_rate_pct
+    ROUND((SUM(f.is_laundering) * 1.0 / COUNT(f.transaction_key)) * 100, 2) AS bank_fraud_rate_pct
 FROM dim_bank b
 JOIN fact_transactions f ON b.bank_key = f.from_bank_key
 GROUP BY b.bank_name;

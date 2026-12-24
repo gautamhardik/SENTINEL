@@ -27,19 +27,15 @@ def analyze_missing_values(df: pl.DataFrame) -> pl.DataFrame:
         pct = (null_count / total_rows) * 100 if total_rows > 0 else 0.0
 
         if pct == 0:
-            category = "No Missing"
             severity = "Informational"
             action = "None required"
         elif pct < LOW_MISSING_THRESHOLD:
-            category = f"Low Missing (<{LOW_MISSING_THRESHOLD}%)"
             severity = "Low"
             action = "Impute median / mode"
         elif pct < HIGH_MISSING_THRESHOLD:
-            category = f"Moderate Missing ({LOW_MISSING_THRESHOLD}-{HIGH_MISSING_THRESHOLD}%)"
             severity = "Medium"
             action = "Flag with indicator column"
         else:
-            category = f"High Missing (>{HIGH_MISSING_THRESHOLD}%)"
             severity = "High"
             action = "Investigate source pipeline / Drop if non-critical"
 
@@ -70,10 +66,14 @@ def analyze_duplicates(df: pl.DataFrame, id_col: str = "TransactionID") -> pl.Da
         account_dups = total_rows - df.select(["From_Account", "To_Account"]).unique().height
 
     def get_dup_severity(pct: float) -> str:
-        if pct > 10.0: return "Critical"
-        elif pct > 5.0: return "High"
-        elif pct > 1.0: return "Medium"
-        elif pct > 0.0: return "Low"
+        if pct > 10.0:
+            return "Critical"
+        elif pct > 5.0:
+            return "High"
+        elif pct > 1.0:
+            return "Medium"
+        elif pct > 0.0:
+            return "Low"
         return "Passed"
 
     return pl.DataFrame([
@@ -92,6 +92,7 @@ def validate_domain_rules(df: pl.DataFrame) -> Dict[str, Any]:
         paid = df["Amount_Paid"]
         neg_df = df.filter(paid < 0)
         nan_cnt = int(paid.is_nan().sum())
+        inf_cnt = int(paid.is_infinite().sum())
         null_cnt = int(paid.is_null().sum())
         excess_df = df.filter(paid > MAX_TRANSACTION_AMOUNT)
 
@@ -106,7 +107,7 @@ def validate_domain_rules(df: pl.DataFrame) -> Dict[str, Any]:
             "sample_record": "None"
         }
         findings["nan_inf_amounts"] = {
-            "count": nan_cnt + null_cnt,
+            "count": nan_cnt + inf_cnt + null_cnt,
             "severity": "Critical",
             "sample_record": "None"
         }
@@ -211,33 +212,34 @@ def detect_outliers_iqr_zscore(df: pl.DataFrame, num_cols: List[str]) -> pl.Data
 
 
 def compute_enterprise_quality_dimensions(df: pl.DataFrame, dups_removed: int) -> pl.DataFrame:
-    """
-    Computes standard enterprise data quality dimensions using config thresholds.
-    """
-    total_cells = df.height * df.width if df.height > 0 and df.width > 0 else 1
-    null_cells = df.null_count().sum().to_numpy()[0][0]
+    """Scores completeness, validity and uniqueness from the data. Dimensions that were not measured say so."""
+    rows = max(1, df.height)
+    null_cells = int(df.null_count().sum_horizontal()[0]) if df.width else 0
+    # Rules that a correct record can never break. Self transfers and outliers are signals, not errors.
+    broken = {"negative_amounts", "nan_inf_amounts", "negative_received_amounts", "invalid_currencies_count",
+              "invalid_payment_formats_count", "future_timestamps_count"}
+    findings = validate_domain_rules(df)
+    worst = max((findings[name]["count"] for name in broken & findings.keys()), default=0)
 
-    completeness = round(((total_cells - null_cells) / total_cells) * 100, 2)
-    uniqueness = round((1.0 - (dups_removed / max(1, df.height + dups_removed))) * 100, 2)
-    validity = 100.0
-    consistency = 100.0
-    overall = round((completeness + uniqueness + validity + consistency) / 4, 2)
+    scores = {
+        "Completeness": round(100.0 * (1 - null_cells / max(1, df.height * df.width)), 2),
+        "Validity (worst rule)": round(100.0 * (1 - worst / rows), 2),
+        "Uniqueness": round(100.0 * (1 - dups_removed / rows), 2),
+    }
+    scores["Overall (lowest score)"] = min(scores.values())
 
-    def get_status(score: float) -> str:
-        if score >= QUALITY_THRESHOLD_EXCELLENT: return "✅ Excellent"
-        elif score >= QUALITY_THRESHOLD_GOOD: return "✅ Good"
-        elif score >= 90.0: return "⚠️ Acceptable"
-        else: return "❌ Action Required"
+    def status(score: float) -> str:
+        if score >= QUALITY_THRESHOLD_EXCELLENT:
+            return "Excellent"
+        if score >= QUALITY_THRESHOLD_GOOD:
+            return "Good"
+        return "Acceptable" if score >= 90.0 else "Action required"
 
-    return pl.DataFrame([
-        {"Dimension": "Completeness", "Score (%)": completeness, "Status": get_status(completeness)},
-        {"Dimension": "Validity", "Score (%)": validity, "Status": get_status(validity)},
-        {"Dimension": "Consistency", "Score (%)": consistency, "Status": get_status(consistency)},
-        {"Dimension": "Uniqueness", "Score (%)": uniqueness, "Status": get_status(uniqueness)},
-        {"Dimension": "Accuracy", "Score (%)": "N/A", "Status": "🔍 Audit Ready (Gold Label Required)"},
-        {"Dimension": "Timeliness", "Score (%)": "100.0", "Status": "✅ Verified (Batch Ingest)"},
-        {"Dimension": "Overall Quality Score", "Score (%)": overall, "Status": get_status(overall)}
-    ])
+    measured = [{"Dimension": n, "Score (%)": f"{v:.2f}", "Status": status(v)} for n, v in scores.items()]
+    not_measured = [
+        {"Dimension": n, "Score (%)": "N/A", "Status": "Not measured"} for n in ("Accuracy", "Consistency", "Timeliness")
+    ]
+    return pl.DataFrame(measured + not_measured)
 
 
 def build_validation_report_object(
@@ -253,8 +255,8 @@ def build_validation_report_object(
     from datetime import datetime
 
     # Compute dataset hash
-    dataset_bytes = clean_df.to_pandas().to_csv().encode("utf-8") if clean_df.height < 50000 else b"large_dataset"
-    dataset_hash = hashlib.md5(dataset_bytes).hexdigest()
+    row_hashes = clean_df.hash_rows(seed=0).to_numpy()
+    dataset_hash = hashlib.sha256(row_hashes.tobytes()).hexdigest()
 
     col_stats: Dict[str, Any] = {}
     for col in clean_df.columns:
@@ -276,7 +278,7 @@ def build_validation_report_object(
             "timestamp": datetime.now().isoformat(),
             "version": "1.0.0",
             "pipeline_duration_sec": pipeline_duration,
-            "dataset_hash_md5": dataset_hash,
+            "dataset_hash": dataset_hash,
             "python_version": python_version(),
             "polars_version": pl.__version__
         },

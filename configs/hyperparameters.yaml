@@ -3,7 +3,7 @@
 lightgbm:
   n_estimators:
     low: 50
-    high: 300
+    high: 400
   learning_rate:
     low: 0.01
     high: 0.2
@@ -14,6 +14,11 @@ lightgbm:
   max_depth:
     low: 3
     high: 10
+  # Large leaves matter most: with 20 rows per leaf the model memorises single cases of this very rare class.
+  min_child_samples:
+    low: 100
+    high: 5000
+    log: true
   subsample:
     low: 0.6
     high: 1.0
@@ -21,11 +26,11 @@ lightgbm:
     low: 0.6
     high: 1.0
   reg_alpha:
-    low: 1e-8
+    low: 1.0e-8
     high: 10.0
     log: true
   reg_lambda:
-    low: 1e-8
+    low: 1.0e-8
     high: 10.0
     log: true
 
@@ -63,6 +68,6 @@ xgboost:
     low: 0.6
     high: 1.0
   gamma:
-    low: 1e-8
+    low: 1.0e-8
     high: 5.0
     log: true

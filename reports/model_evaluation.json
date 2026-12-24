@@ -1,0 +1,279 @@
+{
+  "test_period": {
+    "from": "2022-10-22 19:28:00",
+    "to": "2022-11-05 23:59:00",
+    "transactions": 26408645,
+    "fraud": 16025
+  },
+  "models": {
+    "v2.0.0": {
+      "at_threshold": {
+        "rows": 1335656,
+        "fraud_rate": 0.0006068088688382157,
+        "roc_auc": 0.9773859915274311,
+        "pr_auc": 0.15534662068659988,
+        "brier_score": 0.0005532079765250663,
+        "mean_probability": 0.000682483784102849,
+        "precision": 0.06132169081166898,
+        "recall": 0.5013416536661467,
+        "f1_score": 0.1092771305571991,
+        "cost": 5840200.0,
+        "cost_approving_everything": 8012500.0,
+        "cost_flagging_everything": 395889300.0
+      },
+      "threshold": 0.024207041286013458,
+      "pr_auc_95": [
+        0.11485912594403638,
+        0.20596039400927849
+      ],
+      "raw_roc_auc": 0.9774548495226478,
+      "caught_by_alerts": [
+        {
+          "checked": 0.0001,
+          "fraud_found": 0.11126365054602184,
+          "precision": 0.6751576993064202
+        },
+        {
+          "checked": 0.0002,
+          "fraud_found": 0.14146645865834634,
+          "precision": 0.4292155087850967
+        },
+        {
+          "checked": 0.0005,
+          "fraud_found": 0.1772854914196568,
+          "precision": 0.21515681701957826
+        },
+        {
+          "checked": 0.001,
+          "fraud_found": 0.2260842433697348,
+          "precision": 0.13718992398133262
+        },
+        {
+          "checked": 0.002,
+          "fraud_found": 0.3209360374414977,
+          "precision": 0.09737341692464721
+        },
+        {
+          "checked": 0.005,
+          "fraud_found": 0.5035257410296412,
+          "precision": 0.06110877706902418
+        },
+        {
+          "checked": 0.01,
+          "fraud_found": 0.6325741029641185,
+          "precision": 0.038385157587600575
+        },
+        {
+          "checked": 0.02,
+          "fraud_found": 0.7323556942277691,
+          "precision": 0.022219996520078934
+        },
+        {
+          "checked": 0.05,
+          "fraud_found": 0.8131669266770671,
+          "precision": 0.009868738059071187
+        },
+        {
+          "checked": 0.1,
+          "fraud_found": 0.9339781591263651,
+          "precision": 0.005667462302590686
+        },
+        {
+          "checked": 0.2,
+          "fraud_found": 0.9992511700468019,
+          "precision": 0.003031772360906817
+        },
+        {
+          "checked": 0.5,
+          "fraud_found": 0.9999375975039002,
+          "precision": 0.0012135420049002893
+        },
+        {
+          "checked": 1.0,
+          "fraud_found": 1.0,
+          "precision": 0.0006068088688382157
+        }
+      ],
+      "reliability": [
+        {
+          "predicted": 0.00016104902622257608,
+          "observed": 0.000154811711906046,
+          "fraud_cases": 3986
+        },
+        {
+          "predicted": 0.003854910754781858,
+          "observed": 0.003316792993975926,
+          "fraud_cases": 887
+        },
+        {
+          "predicted": 0.0101444471924933,
+          "observed": 0.008978937881771754,
+          "fraud_cases": 1614
+        },
+        {
+          "predicted": 0.020330106557901774,
+          "observed": 0.018459536285489228,
+          "fraud_cases": 1617
+        },
+        {
+          "predicted": 0.03078794455589612,
+          "observed": 0.03251621598854351,
+          "fraud_cases": 1544
+        },
+        {
+          "predicted": 0.05357078797832947,
+          "observed": 0.050908275398071315,
+          "fraud_cases": 2270
+        },
+        {
+          "predicted": 0.06817498474570086,
+          "observed": 0.06038029578561103,
+          "fraud_cases": 1086
+        },
+        {
+          "predicted": 0.2183084082647738,
+          "observed": 0.14625522340083574,
+          "fraud_cases": 2275
+        },
+        {
+          "predicted": 0.9089480188177861,
+          "observed": 0.8817966903073287,
+          "fraud_cases": 746
+        }
+      ],
+      "top_probability": 1.0
+    },
+    "v1.0.0": {
+      "at_threshold": {
+        "rows": 1335656,
+        "fraud_rate": 0.0006068088688382157,
+        "roc_auc": 0.6355001602578897,
+        "pr_auc": 0.000886246538362029,
+        "brier_score": 0.013131182508628592,
+        "mean_probability": 0.027484693517726526,
+        "precision": 0.0005282939886700483,
+        "recall": 0.026146645865834633,
+        "f1_score": 0.0010356623790079393,
+        "cost": 19693500.0,
+        "cost_approving_everything": 8012500.0,
+        "cost_flagging_everything": 395889300.0
+      },
+      "threshold": 0.2556561085972851,
+      "pr_auc_95": [
+        0.0007553112916497506,
+        0.0010898703628577718
+      ],
+      "raw_roc_auc": 0.6386549671922837,
+      "caught_by_alerts": [
+        {
+          "checked": 0.0001,
+          "fraud_found": 0.0,
+          "precision": 0.0
+        },
+        {
+          "checked": 0.0002,
+          "fraud_found": 0.0,
+          "precision": 0.0
+        },
+        {
+          "checked": 0.0005,
+          "fraud_found": 0.0,
+          "precision": 0.0
+        },
+        {
+          "checked": 0.001,
+          "fraud_found": 0.00012480499219968798,
+          "precision": 7.573277614205499e-05
+        },
+        {
+          "checked": 0.002,
+          "fraud_found": 0.000187207488299532,
+          "precision": 5.679958210654125e-05
+        },
+        {
+          "checked": 0.005,
+          "fraud_found": 0.000187207488299532,
+          "precision": 2.2719832842616497e-05
+        },
+        {
+          "checked": 0.01,
+          "fraud_found": 0.00043681747269890795,
+          "precision": 2.6506471649719246e-05
+        },
+        {
+          "checked": 0.02,
+          "fraud_found": 0.009235569422776911,
+          "precision": 0.0002802112717256035
+        },
+        {
+          "checked": 0.05,
+          "fraud_found": 0.06316692667706708,
+          "precision": 0.0007666050264979517
+        },
+        {
+          "checked": 0.1,
+          "fraud_found": 0.16062402496099845,
+          "precision": 0.0009746808289482478
+        },
+        {
+          "checked": 0.2,
+          "fraud_found": 0.3739157566302652,
+          "precision": 0.0011344769866079838
+        },
+        {
+          "checked": 0.5,
+          "fraud_found": 0.7165678627145086,
+          "precision": 0.0008696394684392175
+        },
+        {
+          "checked": 1.0,
+          "fraud_found": 1.0,
+          "precision": 0.0006068088688382157
+        }
+      ],
+      "reliability": [
+        {
+          "predicted": 0.0003851590570171186,
+          "observed": 0.0003298974228648704,
+          "fraud_cases": 1794
+        },
+        {
+          "predicted": 0.0015622164486303674,
+          "observed": 0.00036455710628426085,
+          "fraud_cases": 3378
+        },
+        {
+          "predicted": 0.004990836586060842,
+          "observed": 0.0006593195395262508,
+          "fraud_cases": 2964
+        },
+        {
+          "predicted": 0.00839199643587784,
+          "observed": 0.0009599162254930478,
+          "fraud_cases": 1716
+        },
+        {
+          "predicted": 0.01615778890439984,
+          "observed": 0.0012938178010289962,
+          "fraud_cases": 2093
+        },
+        {
+          "predicted": 0.022362560560361726,
+          "observed": 0.0013027801653071264,
+          "fraud_cases": 1205
+        },
+        {
+          "predicted": 0.036696426649869086,
+          "observed": 0.0012238501254307934,
+          "fraud_cases": 1326
+        },
+        {
+          "predicted": 0.32599550362388774,
+          "observed": 0.0008628329552056567,
+          "fraud_cases": 1549
+        }
+      ],
+      "top_probability": 0.7750716332378224
+    }
+  }
+}

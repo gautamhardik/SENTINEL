@@ -1,42 +1,43 @@
 """
-Custom Exception Hierarchy for fraud_detection package.
+Custom exception hierarchy for the fraud_detection package.
 """
 
+
 class FraudDetectionBaseException(Exception):
-    """Base exception class for all fraud_detection package errors."""
-    pass
+    """Base class for all fraud_detection package errors."""
 
 
 class ConfigurationError(FraudDetectionBaseException):
-    """Raised when configuration files or YAML parameters are invalid or missing."""
-    pass
+    """Raised when configuration files or environment settings are invalid."""
 
 
 class ArtifactNotFoundError(FraudDetectionBaseException):
-    """Raised when required model joblib or schema JSON artifacts are missing from registry."""
-    pass
+    """Raised when a required model artifact is missing, unreadable or fails its checksum."""
 
 
 class SchemaMismatchError(FraudDetectionBaseException):
-    """Raised when inference input columns do not match expected feature store schema."""
-    pass
+    """Raised when engineered features do not match the model's feature schema."""
 
 
 class FeatureValidationError(FraudDetectionBaseException):
-    """Raised when incoming transaction payload fails data type, range, or null validation checks."""
-    pass
+    """Raised when an incoming transaction fails validation."""
+
+
+class DuplicateTransactionError(FraudDetectionBaseException):
+    """Raised when a transaction id is reused for a different transaction."""
+
+
+class HistoryStoreError(FraudDetectionBaseException):
+    """Raised when the transaction history store cannot be read or written."""
 
 
 class CalibrationError(FraudDetectionBaseException):
     """Raised when probability calibration fails."""
-    pass
 
 
 class PredictionEngineError(FraudDetectionBaseException):
-    """Raised when scoring or inference pipeline fails."""
-    pass
+    """Raised when scoring or the inference pipeline fails."""
 
 
 class ModelVersionError(FraudDetectionBaseException):
-    """Raised when active registry version pointer is invalid or corrupted."""
-    pass
+    """Raised when the active registry version pointer is invalid or corrupted."""

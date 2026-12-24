@@ -184,10 +184,7 @@ def test_validator_decision_matrix(dummy_transactions):
     val_report = validator.validate(df_feat)
 
     high_corr = val_report["correlation_summary"]["highly_correlated_pairs"]
-    if high_corr:
-        first_pair = high_corr[0]
-        assert "feature_a" in first_pair
-        assert "feature_b" in first_pair
-        assert "decision" in first_pair
-        assert "reason" in first_pair
-        assert first_pair["decision"] in ["Keep", "Review"]
+    assert high_corr
+    for pair in high_corr:
+        assert pair["feature_a"] != pair["feature_b"] and pair["reason"]
+        assert pair["decision"] in ["Keep", "Review"]

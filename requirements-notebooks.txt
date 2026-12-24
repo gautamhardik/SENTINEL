@@ -1,0 +1,6 @@
+catboost>=1.2
+jupyter
+matplotlib>=3.8
+seaborn>=0.13
+shap>=0.46
+xgboost>=2

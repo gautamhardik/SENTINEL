@@ -1,7 +1,7 @@
 """
-HistoryWriter persisting newly processed transactions back into the HistoryRepository.
+HistoryWriter: records transactions in the history store without scoring them (for example a backfill).
 """
-from typing import Any, Dict, Union
+from typing import Any, Dict, List, Union
 
 import pandas as pd
 
@@ -10,35 +10,20 @@ from fraud_detection.history.repository import HistoryRepository
 
 
 class HistoryWriter:
-    """Persists newly scored transactions into the history store for real-time future inference context."""
+    """Converts supported inputs to RawTransaction and stores them. Errors are never swallowed."""
 
     def __init__(self, repository: HistoryRepository):
         self.repository = repository
 
-    def persist_transaction(self, transaction: Union[RawTransaction, Dict[str, Any], pd.DataFrame]) -> None:
-        """Persists a single or batch transaction into the history repository."""
+    def persist_transaction(self, transaction: Union[RawTransaction, Dict[str, Any], pd.DataFrame]) -> int:
+        """Stores one transaction, or every row of a DataFrame. Returns how many were new."""
+        items: List[RawTransaction]
         if isinstance(transaction, RawTransaction):
-            df_new = pd.DataFrame([{
-                "transaction_key": transaction.transaction_id,
-                "Timestamp": transaction.Timestamp,
-                "From_Account": transaction.From_Account,
-                "To_Account": transaction.To_Account,
-                "From_Bank": transaction.From_Bank,
-                "To_Bank": transaction.To_Bank,
-                "Amount_Paid": transaction.Amount_Paid,
-                "Amount_Received": transaction.Amount_Received,
-                "Payment_Format": transaction.Payment_Format,
-                "Payment_Currency": transaction.Payment_Currency,
-                "Receiving_Currency": transaction.Receiving_Currency,
-                "is_laundering": 0
-            }])
+            items = [transaction]
         elif isinstance(transaction, dict):
-            raw = RawTransaction.from_dict(transaction)
-            self.persist_transaction(raw)
-            return
+            items = [RawTransaction.from_dict(transaction)]
         elif isinstance(transaction, pd.DataFrame):
-            df_new = transaction.copy()
+            items = [RawTransaction.from_dict(record) for record in transaction.to_dict(orient="records")]
         else:
-            return
-
-        self.repository.add_transactions(df_new)
+            raise TypeError(f"Unsupported transaction type: {type(transaction).__name__}")
+        return self.repository.add_transactions(items)

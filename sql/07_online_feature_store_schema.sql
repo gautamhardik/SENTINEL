@@ -1,4 +1,5 @@
--- 07_online_feature_store_schema.sql: Online Feature Store Schema, Indexes & Version Control
+-- Online history store, schema version 2. For reference only: the application creates and upgrades it itself,
+-- see src/fraud_detection/history/database.py.
 
 CREATE TABLE IF NOT EXISTS schema_version (
     version INT PRIMARY KEY,
@@ -6,19 +7,7 @@ CREATE TABLE IF NOT EXISTS schema_version (
     applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
-INSERT INTO schema_version (version, description)
-VALUES (1, 'Online Feature Store Hardening Schema v1')
-ON CONFLICT (version) DO NOTHING;
-
-CREATE TABLE IF NOT EXISTS account_states (
-    account_id VARCHAR(100) PRIMARY KEY,
-    transaction_count BIGINT NOT NULL DEFAULT 0,
-    total_amount_paid DOUBLE PRECISION NOT NULL DEFAULT 0.0,
-    total_amount_received DOUBLE PRECISION NOT NULL DEFAULT 0.0,
-    amount_sum_sq DOUBLE PRECISION NOT NULL DEFAULT 0.0,
-    last_transaction_timestamp TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
+CREATE SEQUENCE IF NOT EXISTS transaction_history_seq;
 
 CREATE TABLE IF NOT EXISTS transaction_history (
     transaction_key VARCHAR(100) PRIMARY KEY,
@@ -33,8 +22,19 @@ CREATE TABLE IF NOT EXISTS transaction_history (
     payment_currency VARCHAR(10) NOT NULL,
     receiving_currency VARCHAR(10) NOT NULL,
     is_laundering INT DEFAULT 0 NOT NULL,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    seq BIGINT DEFAULT nextval('transaction_history_seq'),  -- order of arrival
+    population_before TEXT  -- totals this transaction was scored with (JSON)
 );
 
-CREATE INDEX IF NOT EXISTS idx_tx_from_acct_ts ON transaction_history (from_account, timestamp DESC);
-CREATE INDEX IF NOT EXISTS idx_tx_to_acct_ts ON transaction_history (to_account, timestamp DESC);
+CREATE TABLE IF NOT EXISTS population_stats (
+    dimension VARCHAR(20) NOT NULL,
+    item VARCHAR(100) NOT NULL,
+    tx_count BIGINT NOT NULL,
+    amount_sum DOUBLE PRECISION NOT NULL,
+    amount_sum_sq DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (dimension, item)
+);
+
+CREATE INDEX IF NOT EXISTS idx_tx_from_acct_seq ON transaction_history (from_account, seq);
+CREATE INDEX IF NOT EXISTS idx_tx_to_acct_seq ON transaction_history (to_account, seq);

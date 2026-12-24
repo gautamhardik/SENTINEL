@@ -19,13 +19,16 @@ htmlcov/
 # Node & Next.js
 frontend/node_modules/
 frontend/.next/
+*.tsbuildinfo
 frontend/out/
 frontend/build/
 .turbo/
 
 # Logs & Temporary Files
 *.log
-logs/*.log
+logs/
+*.egg-info/
+catboost_info/
 data/features/temp_*.parquet
 data/*.wal
 .tempmediaStorage/
@@ -54,5 +57,9 @@ data/cleaned/*
 !data/cleaned/.gitkeep
 data/features/*
 !data/features/.gitkeep
-data/*.duckdb
 
+# Written by "next dev"
+frontend/AGENTS.md
+
+# Vercel project link
+.vercel

@@ -34,12 +34,17 @@ def generate_data_quality_report(
     missing_analysis = validation_report_obj.get("missing_values", [])
     domain_findings = validation_report_obj.get("domain_validation", {})
 
+    serious = sorted(
+        name for name, finding in domain_findings.items()
+        if finding["count"] > 0 and finding["severity"] in ("Critical", "High")
+    )
+
     report_md = f"""# Enterprise Data Quality & Validation Report
 
 - **Pipeline**: `{metadata.get('pipeline_name')}`
 - **Report Generation Timestamp**: `{metadata.get('timestamp')}`
 - **Pipeline Version**: `{metadata.get('version')}`
-- **Dataset MD5 Hash**: `{metadata.get('dataset_hash_md5')}`
+- **Dataset hash**: `{metadata.get('dataset_hash')}`
 - **Python / Polars Version**: `{metadata.get('python_version')} / {metadata.get('polars_version')}`
 
 ---
@@ -50,16 +55,12 @@ def generate_data_quality_report(
 - **Exact Duplicate Rows Pruned**: `{metrics.get('removed_duplicates', 0):,}`
 - **Memory Footprint**: Reduced by **{metrics.get('memory_reduction_pct', 0.0)}%** (From `{metrics.get('initial_memory_bytes', 0) / (1024**2):.2f} MB` to `{metrics.get('final_memory_bytes', 0) / (1024**2):.2f} MB`)
 
-### Production Readiness Status
-- [x] **Schema Contract Validation**: PASSED
-- [x] **Duplicate Checks**: PASSED
-- [x] **Domain & Business Rule Constraints**: PASSED
-- [x] **SQL Data Warehouse Ingestion**: READY
-- [x] **Feature Engineering & ML Pipeline**: READY
+### Rule Violations
+- Broken rules of severity Critical or High: **{len(serious)}** ({', '.join(serious) or 'none'})
 
 ---
 
-## 2. Six Enterprise Data Quality Dimensions
+## 2. Data Quality Dimensions
 | Dimension | Compliance Score | Status |
 | :--- | :--- | :--- |
 """

@@ -1,13 +1,70 @@
 {
   "model_type": "LGBMClassifier",
-  "dataset": "LI-Large",
-  "training_rows": 1409294,
-  "validation_rows": 301991,
-  "test_rows": 301993,
-  "val_roc_auc": 0.9636150833204746,
-  "val_pr_auc": 0.5635718814421639,
-  "val_brier_score": 0.09067304800215165,
-  "test_roc_auc": 0.9688953204207815,
-  "test_pr_auc": 0.6574273555252742,
-  "trained_at": "2026-08-06 16:38:42"
+  "dataset": "IBM AML LI-Large",
+  "hyperparameters": {
+    "n_estimators": 335,
+    "learning_rate": 0.017839549297820653,
+    "num_leaves": 106,
+    "max_depth": 9,
+    "min_child_samples": 567,
+    "subsample": 0.9832629059825345,
+    "colsample_bytree": 0.8324469093456724,
+    "reg_alpha": 0.003972295355272338,
+    "reg_lambda": 0.006152500941445673
+  },
+  "training_rows": 3143237,
+  "total_rows": 176060274,
+  "periods": {
+    "train": [
+      "2022-08-01 00:00:00",
+      "2022-10-07 06:34:00"
+    ],
+    "calibration": [
+      "2022-10-07 06:34:00",
+      "2022-10-14 17:36:00"
+    ],
+    "threshold": [
+      "2022-10-14 17:36:00",
+      "2022-10-22 19:28:00"
+    ],
+    "test": [
+      "2022-10-22 19:28:00",
+      "2022-11-05 23:59:00"
+    ]
+  },
+  "metrics_note": "Weighted to the true fraud rate. The test period was used once.",
+  "threshold_period": {
+    "rows": 668654,
+    "fraud_rate": 0.0006706644000189022,
+    "roc_auc": 0.9775648137756532,
+    "pr_auc": 0.19849298062879686,
+    "brier_score": 0.0005718208474308949,
+    "mean_probability": 0.0006444597634073949,
+    "precision": 0.06814086313796158,
+    "recall": 0.5038392050587173,
+    "f1_score": 0.12004627512174124,
+    "cost": 3112300.0,
+    "cost_approving_everything": 4428000.0,
+    "cost_flagging_everything": 197939400.0
+  },
+  "test_period": {
+    "rows": 1335656,
+    "fraud_rate": 0.0006068088688382157,
+    "roc_auc": 0.9773859915274311,
+    "pr_auc": 0.15534662068659988,
+    "brier_score": 0.0005532079765250663,
+    "mean_probability": 0.000682483784102849,
+    "precision": 0.06132169081166898,
+    "recall": 0.5013416536661467,
+    "f1_score": 0.1092771305571991,
+    "cost": 5840200.0,
+    "cost_approving_everything": 8012500.0,
+    "cost_flagging_everything": 395889300.0
+  },
+  "gates": {
+    "pr_auc_lift": true,
+    "calibration": true,
+    "cheaper_than_trivial_policies": true
+  },
+  "trained_at": "2026-12-24T12:09:22Z"
 }

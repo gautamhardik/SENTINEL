@@ -2,9 +2,8 @@
 Safe I/O Readers and Batch Output Writers Module.
 """
 from pathlib import Path
-from typing import Any, Dict, List, Union
+from typing import Union
 
-import pandas as pd
 import polars as pl
 
 
@@ -31,6 +30,8 @@ class DataWriter:
     @staticmethod
     def export_batch(df: pl.DataFrame, output_path: Union[str, Path]) -> Path:
         path = Path(output_path)
+        if path.suffix not in (".parquet", ".csv"):
+            raise ValueError(f"Unsupported file format '{path.suffix}'. Expected .csv or .parquet.")
         path.parent.mkdir(parents=True, exist_ok=True)
         if path.suffix == ".parquet":
             df.write_parquet(path)
