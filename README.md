@@ -26,8 +26,11 @@ Turn a payment into a glass marble, send it down a roller coaster above the clou
 ---
 
 <div align="center">
-<a href="https://sentinelhg.vercel.app/film"><img src="docs/assets/film_poster.jpg" alt="Watch the launch film" width="88%"></a>
-<br><sub><b>The launch film.</b> Filmed in the real app. Every score in it was given by the live model.</sub>
+
+
+https://github.com/user-attachments/assets/00aa3dbf-c392-4934-a53c-d605ca156757
+
+
 </div>
 
 ## 🎢 The ride
