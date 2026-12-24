@@ -14,15 +14,9 @@ export interface TransactionPayload {
 
 export interface RiskDriver {
   feature: string;
-  value: any;
-  impact?: number;
-  shap_impact?: number;
-}
-
-export interface ExplanationPayload {
-  top_risk_drivers: RiskDriver[];
-  investigator_card: string;
-  [key: string]: any;
+  value: number;
+  shap_impact: number;
+  direction: 'RISK_INCREASING' | 'RISK_REDUCING';
 }
 
 export interface PredictionResponse {
@@ -31,11 +25,13 @@ export interface PredictionResponse {
   decision: string;
   risk_level: string;
   calibrated_probability: number;
-  fraud_probability: number;
   raw_probability: number;
   threshold: number;
+  risk_tiers: { monitoring: number; decision: number; critical: number };
   recommended_action: string;
-  explanation: ExplanationPayload;
+  explanation: { top_risk_drivers: RiskDriver[]; investigator_card: string };
+  warnings: string[];
+  earlier_transactions: { sender: number; receiver: number };
   inference_latency_ms: number;
   model_version: string;
   timestamp: string;
@@ -45,6 +41,6 @@ export interface ApiErrorPayload {
   error: {
     code: string;
     message: string;
-    details?: any[];
+    details?: { loc: string[]; msg: string }[];
   };
 }

@@ -8,7 +8,7 @@ CREATE SCHEMA IF NOT EXISTS audit_schema;
 
 -- 2. Star Schema Dimension DDL
 CREATE TABLE IF NOT EXISTS dim_time (
-    time_key INT CONSTRAINT pk_dim_time PRIMARY KEY,
+    time_key BIGINT CONSTRAINT pk_dim_time PRIMARY KEY,
     full_timestamp TIMESTAMP NOT NULL,
     year INT NOT NULL CONSTRAINT chk_time_year CHECK (year >= 2000),
     quarter INT NOT NULL CONSTRAINT chk_time_quarter CHECK (quarter BETWEEN 1 AND 4),
@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS dim_account (
 
 CREATE TABLE IF NOT EXISTS dim_currency (
     currency_key INTEGER CONSTRAINT pk_dim_currency PRIMARY KEY,
-    currency_code VARCHAR(10) NOT NULL CONSTRAINT uk_dim_currency_code UNIQUE,
+    currency_code VARCHAR(50) NOT NULL CONSTRAINT uk_dim_currency_code UNIQUE,
     currency_name VARCHAR(50) NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
@@ -59,7 +59,7 @@ CREATE TABLE IF NOT EXISTS dim_payment_format (
 CREATE TABLE IF NOT EXISTS fact_transactions (
     transaction_key INTEGER CONSTRAINT pk_fact_transactions PRIMARY KEY,
     transaction_id VARCHAR(100) NOT NULL CONSTRAINT uk_fact_transaction_id UNIQUE,
-    time_key INT NOT NULL CONSTRAINT fk_fact_time REFERENCES dim_time(time_key),
+    time_key BIGINT NOT NULL CONSTRAINT fk_fact_time REFERENCES dim_time(time_key),
     from_bank_key INT NOT NULL CONSTRAINT fk_fact_from_bank REFERENCES dim_bank(bank_key),
     from_account_key INT NOT NULL CONSTRAINT fk_fact_from_account REFERENCES dim_account(account_key),
     to_bank_key INT NOT NULL CONSTRAINT fk_fact_to_bank REFERENCES dim_bank(bank_key),

@@ -1,0 +1,31 @@
+name: Docker
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  stack:
+    name: Build and start the full stack
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      SENTINEL_API_KEY: ci-only-key-0123456789
+      POSTGRES_PASSWORD: ci-only-password
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up --build --wait --wait-timeout 300
+      - name: Score a transaction through the web server
+        run: |
+          curl -fsS http://localhost:3000/api/v1/predict -H 'Content-Type: application/json' -d '{
+            "transaction_id": "CI-1", "Timestamp": "2026-08-12T14:30:00Z", "From_Account": "A", "To_Account": "B",
+            "From_Bank": "10", "To_Bank": "20", "Amount_Paid": 7500, "Amount_Received": 7500, "Payment_Format": "ACH",
+            "Payment_Currency": "USD", "Receiving_Currency": "USD"}' | grep '"decision"'
+      - name: The API refuses requests without a key
+        run: test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:8000/api/v1/predict -H 'Content-Type: application/json' -d '{}')" = 401
+      - if: failure()
+        run: docker compose logs

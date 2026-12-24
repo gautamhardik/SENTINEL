@@ -1,10 +1,24 @@
 """
-Unit tests for ML Experiment training configuration.
+Application configuration.
 """
+import pytest
+
 from fraud_detection.config import AppConfig
+from fraud_detection.exceptions import ConfigurationError
 
 
-def test_app_config_defaults():
+def test_shipped_configuration(monkeypatch):
+    monkeypatch.delenv("LOG_LEVEL", raising=False)
     config = AppConfig()
-    assert config.target_column == "is_laundering"
-    assert config.timestamp_column == "Timestamp"
+    assert config.registry_pointer_path.is_file()
+    assert config.log_level == "INFO"
+    monkeypatch.setenv("LOG_LEVEL", "DEBUG")
+    assert AppConfig().log_level == "DEBUG"
+
+
+def test_missing_or_broken_configuration_raises(tmp_path):
+    with pytest.raises(ConfigurationError):
+        AppConfig(tmp_path / "absent.yaml")
+    (tmp_path / "bad.yaml").write_text("just text")
+    with pytest.raises(ConfigurationError):
+        AppConfig(tmp_path / "bad.yaml")

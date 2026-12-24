@@ -1,5 +1,5 @@
 """
-Local Explanations and Counterfactual Engine: Converts SHAP attribution into human-readable business explanations, investigator cards, and counterfactual feature changes.
+Local explanations: turns SHAP attributions into readable summaries and investigator cards.
 """
 from typing import Any, Dict, List
 
@@ -7,7 +7,7 @@ import numpy as np
 
 
 class LocalExplanationEngine:
-    """Generates transaction-level attribution reports, investigator dashboard cards, and counterfactual recourse advice."""
+    """Generates transaction-level attribution reports and investigator cards."""
 
     def __init__(self, feature_names: List[str]):
         self.feature_names = feature_names
@@ -45,12 +45,11 @@ class LocalExplanationEngine:
     def build_investigator_card(self, sample_idx: int, X_row: np.ndarray, shap_row: np.ndarray, proba: float, threshold: float = 0.38) -> str:
         """Renders analyst-facing investigator card formatted as Markdown with structured sections."""
         exp = self.explain_transaction(sample_idx, X_row, shap_row, 0.0, proba, threshold)
-        rec = self.generate_counterfactual(X_row, shap_row)
 
         risk_level = "🚨 HIGH RISK" if proba >= 0.75 else ("⚠️ MEDIUM RISK" if proba >= threshold else "✅ LOW RISK")
         action = "HOLD & MANUAL INVESTIGATION" if proba >= threshold else "AUTO-APPROVE"
-        confidence = "HIGH (Calibrated Isotonic Score)" if (proba >= 0.85 or proba <= 0.15) else "MEDIUM"
-        reason = f"Calculated calibrated fraud probability of {proba:.1%} exceeds optimized business threshold of {threshold:.2f} ($15 FP vs $500 FN cost balance)."
+        relation = "is at or above" if proba >= threshold else "is below"
+        reason = f"The fraud probability of {proba:.1%} {relation} the decision threshold of {threshold:.2f}."
 
         card = f"""
 ### 🛡️ Fraud Investigator Decision Card (Sample #{sample_idx})
@@ -59,7 +58,6 @@ class LocalExplanationEngine:
 | :--- | :--- |
 | **Fraud Probability** | `{proba:.2%}` ({risk_level}) |
 | **Decision Boundary** | `{threshold:.2f}` |
-| **Prediction Confidence** | `{confidence}` |
 | **Recommended Action** | **{action}** |
 
 #### 📋 Business Rationale & Trigger Reason:
@@ -70,36 +68,4 @@ class LocalExplanationEngine:
         for d in exp["top_risk_drivers"][:4]:
             card += f"- **{d['feature']}** = `{d['value']}` (SHAP Risk Contribution: `+{d['shap_impact']}`)\n"
 
-        card += "\n#### 💡 Actionable Recourse & Mitigation:\n"
-        for r in rec[:2]:
-            card += f"- Reduce **{r['feature']}** from `{r['current_value']}` to `{r['suggested_value']}` (Estimated risk drop: `-{r['estimated_shap_reduction']}`)\n"
-
         return card
-
-    def generate_counterfactual(self, X_row: np.ndarray, shap_row: np.ndarray, target_reduction: float = 0.20) -> List[Dict[str, Any]]:
-        """Identifies minimal feature adjustments required to shift a high-risk prediction below threshold."""
-        pos_indices = np.where(shap_row > 0)[0]
-        sorted_pos = pos_indices[np.argsort(shap_row[pos_indices])[::-1]]
-
-        recommends = []
-        accumulated_reduction = 0.0
-
-        for idx in sorted_pos:
-            fname = self.feature_names[idx]
-            orig_val = float(X_row[idx])
-            sval = float(shap_row[idx])
-
-            suggested_val = orig_val * 0.50 if orig_val != 0 else -1.0
-            accumulated_reduction += sval * 0.50
-
-            recommends.append({
-                "feature": fname,
-                "current_value": round(orig_val, 4),
-                "suggested_value": round(suggested_val, 4),
-                "estimated_shap_reduction": round(sval * 0.50, 4)
-            })
-
-            if len(recommends) >= 3:
-                break
-
-        return recommends

@@ -1,80 +1,67 @@
 """
-OnlineFeatureService orchestrating context retrieval, feature group building, feature assembly, and dynamic schema ordering.
+OnlineFeatureService: turns raw transactions into the model's ordered feature matrix.
 """
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, NamedTuple, Optional, Union
 
 import pandas as pd
 
-from fraud_detection.core.contracts import RawTransaction
-from fraud_detection.exceptions import FeatureValidationError
+from fraud_detection.core.contracts import HistoricalContext, RawTransaction
+from fraud_detection.exceptions import SchemaMismatchError
 from fraud_detection.feature_engineering.feature_registry import FeatureRegistry
 from fraud_detection.retrieval.context_service import ContextService
 
 
+class FeatureBatch(NamedTuple):
+    """Feature rows in input order, with the data-quality warnings raised for each row."""
+    features: pd.DataFrame
+    warnings: List[List[str]]
+
+
 class OnlineFeatureService:
-    """Orchestrates historical context retrieval and online feature engineering for inference."""
+    """Retrieves history and builds features for inference."""
 
     def __init__(
         self,
         context_service: ContextService,
         feature_order: List[str],
-        registry: Optional[FeatureRegistry] = None
+        registry: Optional[FeatureRegistry] = None,
     ):
         self.context_service = context_service
         self.feature_order = list(feature_order)
         self.registry = registry or FeatureRegistry()
+        # Features that cannot be reproduced exactly because their training-time state was not saved with the model.
+        self.degraded_features: List[str] = sorted(context_service.reference_priors.get("degraded_features", []))
 
-    def build_features_single(self, raw_tx_input: Union[RawTransaction, Dict[str, Any]]) -> pd.DataFrame:
-        """Builds ordered 61-feature DataFrame for a single raw transaction."""
-        if isinstance(raw_tx_input, dict):
-            raw_tx = RawTransaction.from_dict(raw_tx_input)
-        else:
-            raw_tx = raw_tx_input
+    def build_features_single(self, raw_tx: Union[RawTransaction, Dict[str, Any]]) -> pd.DataFrame:
+        """Builds features for one transaction without recording it."""
+        tx = raw_tx if isinstance(raw_tx, RawTransaction) else RawTransaction.from_dict(raw_tx)
+        return self._to_frame([self._build_row(tx, self.context_service.get_context_for_transaction(tx))])
 
-        context = self.context_service.get_context_for_transaction(raw_tx)
+    def record_and_build(self, transactions: List[RawTransaction]) -> FeatureBatch:
+        """
+        Builds features and records the transactions, so each one sees those before it.
 
-        feature_dict: Dict[str, Any] = {}
+        A batch is processed in time order, whatever order it was sent in; results keep the input order.
+        """
+        order = sorted(range(len(transactions)), key=lambda i: transactions[i].event_time)
+        contexts = self.context_service.record_and_get_contexts([transactions[i] for i in order])
+
+        rows: List[Dict[str, float]] = [{} for _ in transactions]
+        warnings: List[List[str]] = [[] for _ in transactions]
+        for index, context in zip(order, contexts):
+            rows[index] = self._build_row(transactions[index], context)
+            warnings[index] = context.warnings
+        return FeatureBatch(self._to_frame(rows), warnings)
+
+    def _build_row(self, tx: RawTransaction, context: HistoricalContext) -> Dict[str, float]:
+        row: Dict[str, float] = {}
         for builder in self.registry.get_builders():
-            group_feats = builder.build(raw_tx, context)
-            feature_dict.update(group_feats)
+            row.update(builder.build(tx, context))
+        return row
 
-        # Assemble and reorder DataFrame strictly matching feature_order
-        assembled_df = self._assemble_and_align_dataframe([feature_dict])
-        return assembled_df
-
-    def build_features_batch(self, raw_tx_inputs: Union[List[Dict[str, Any]], pd.DataFrame]) -> pd.DataFrame:
-        """Builds ordered feature DataFrame for batch raw transactions."""
-        if isinstance(raw_tx_inputs, pd.DataFrame):
-            records = raw_tx_inputs.to_dict(orient="records")
-            raw_txs = [RawTransaction.from_dict(r) for r in records]
-        elif isinstance(raw_tx_inputs, list):
-            raw_txs = [RawTransaction.from_dict(r) if isinstance(r, dict) else r for r in raw_tx_inputs]
-        else:
-            raise FeatureValidationError("Unsupported raw transactions input format for batch feature engineering.")
-
-        contexts = self.context_service.get_context_batch(raw_txs)
-
-        feature_dicts = []
-        for tx, ctx in zip(raw_txs, contexts):
-            f_dict: Dict[str, Any] = {}
-            for builder in self.registry.get_builders():
-                f_dict.update(builder.build(tx, ctx))
-            feature_dicts.append(f_dict)
-
-        return self._assemble_and_align_dataframe(feature_dicts)
-
-    def _assemble_and_align_dataframe(self, feature_dicts: List[Dict[str, Any]]) -> pd.DataFrame:
-        """Aligns generated feature dictionaries against model feature_order."""
-        df = pd.DataFrame(feature_dicts)
-
-        # Fill missing features with 0.0
-        missing = [col for col in self.feature_order if col not in df.columns]
-        for col in missing:
-            df[col] = 0.0
-
-        # Fill NaNs with 0.0
-        df = df.fillna(0.0)
-
-        # Strict feature ordering
-        aligned_df = df[self.feature_order].copy()
-        return aligned_df
+    def _to_frame(self, rows: List[Dict[str, float]]) -> pd.DataFrame:
+        frame = pd.DataFrame(rows)
+        missing = [name for name in self.feature_order if name not in frame.columns]
+        if missing:
+            raise SchemaMismatchError(f"No builder produces these model features: {missing}")
+        return frame[self.feature_order].astype("float64")

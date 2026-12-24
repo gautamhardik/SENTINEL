@@ -1,89 +1,65 @@
 """
-Business-Friendly Explainability Engine Module converting feature attributions into plain-English analyst cards.
+Explainability engine: turns SHAP attributions into a ranked driver list and a short investigator card.
 """
-from typing import Any, Dict, List
+from typing import Any, List
 
 import numpy as np
-import shap
 
-from fraud_detection.core import BaseExplainer, BusinessExplanation, RiskLevel
+from fraud_detection.core import BaseExplainer, BusinessExplanation, RiskResult
+from fraud_detection.exceptions import ConfigurationError, PredictionEngineError
 
-
-def _extract_raw_tree_model(model: Any) -> Any:
-    """Unwraps scikit-learn CalibratedClassifierCV, FrozenEstimator, or Pipeline wrappers down to base GBDT model."""
-    curr = model
-    while True:
-        if hasattr(curr, "estimator"):
-            curr = curr.estimator
-        elif hasattr(curr, "base_estimator"):
-            curr = curr.base_estimator
-        elif hasattr(curr, "estimator_"):
-            curr = curr.estimator_
-        else:
-            break
-    return curr
+MAX_DRIVERS = 25  # many features say the same thing, so the caller needs enough of them to group
+CARD_DRIVERS = 5
 
 
 class ExplainabilityEngine(BaseExplainer):
-    """Generates human-readable business explanations and actionable recourse without raw plot overhead."""
+    """
+    Explains the raw model score with TreeSHAP.
+
+    Uses LightGBM's built-in TreeSHAP (pred_contrib), which returns the same values as shap.TreeExplainer.
+    Attributions are in log-odds of the raw LightGBM score, before calibration.
+    """
 
     def __init__(self, raw_model: Any, feature_order: List[str]):
-        base_gbdt = _extract_raw_tree_model(raw_model)
-        self.feature_order = feature_order
-        self.explainer = shap.TreeExplainer(base_gbdt)
+        self.feature_order = list(feature_order)
+        self.booster = getattr(raw_model, "booster_", raw_model)
+        if not hasattr(self.booster, "num_trees"):
+            raise ConfigurationError(f"Explanations need a LightGBM model, got {type(raw_model).__name__}")
 
-    def explain(self, sample_row: np.ndarray, shap_row: np.ndarray, proba: float, threshold: float) -> BusinessExplanation:
-        sorted_idx = np.argsort(np.abs(shap_row))[::-1]
+    def shap_matrix(self, features: np.ndarray) -> np.ndarray:
+        """SHAP values for the fraud class, one row per transaction."""
+        contributions = np.asarray(self.booster.predict(features, pred_contrib=True, num_threads=1))
+        if contributions.shape != (features.shape[0], features.shape[1] + 1):
+            raise PredictionEngineError(f"Unexpected SHAP output shape {contributions.shape}")
+        return contributions[:, :-1]  # the last column is the expected value
 
-        top_risk_drivers = []
-        for idx in sorted_idx:
-            sval = float(shap_row[idx])
-            if sval > 0 and len(top_risk_drivers) < 4:
-                fname = self.feature_order[idx]
-                fval = float(sample_row[idx])
-                top_risk_drivers.append({
-                    "feature": fname,
-                    "value": round(fval, 4),
-                    "shap_impact": round(sval, 4)
-                })
-
-        # Counterfactual advice
-        recommends = []
-        pos_idx = np.where(shap_row > 0)[0]
-        sorted_pos = pos_idx[np.argsort(shap_row[pos_idx])[::-1]]
-
-        for idx in sorted_pos[:2]:
-            fname = self.feature_order[idx]
-            orig_val = float(sample_row[idx])
-            sval = float(shap_row[idx])
-            sug_val = orig_val * 0.50 if orig_val != 0 else -1.0
-
-            recommends.append({
-                "feature": fname,
-                "current_value": round(orig_val, 4),
-                "suggested_value": round(sug_val, 4),
-                "estimated_shap_reduction": round(sval * 0.50, 4)
+    def explain(
+        self, sample_row: np.ndarray, shap_row: np.ndarray, probability: float, risk: RiskResult
+    ) -> BusinessExplanation:
+        drivers = []
+        for index in np.argsort(-np.abs(shap_row))[:MAX_DRIVERS]:
+            impact = float(shap_row[index])
+            if impact == 0.0:
+                continue
+            drivers.append({
+                "feature": self.feature_order[index],
+                "value": round(float(sample_row[index]), 4),
+                "shap_impact": round(impact, 4),
+                "direction": "RISK_INCREASING" if impact > 0 else "RISK_REDUCING",
             })
 
-        # Card rendering
-        risk_level = "🚨 HIGH RISK" if proba >= 0.75 else ("⚠️ MEDIUM RISK" if proba >= threshold else "✅ LOW RISK")
-        action = "HOLD & MANUAL INVESTIGATION" if proba >= threshold else "AUTO-APPROVE"
-
-        card = f"""### 🛡️ Fraud Investigator Decision Card
-
-| Metric | Value |
-| :--- | :--- |
-| **Fraud Probability** | `{proba:.2%}` ({risk_level}) |
-| **Decision Boundary** | `{threshold:.2f}` |
-| **System Action** | **{action}** |
-
-#### 🔑 Key Risk Indicators:
-"""
-        for d in top_risk_drivers[:3]:
-            card += f"- **{d['feature']}** = `{d['value']}` (Risk Contribution: `+{d['shap_impact']}`)\n"
-
-        return BusinessExplanation(
-            investigator_card=card,
-            top_risk_drivers=top_risk_drivers,
-            counterfactual_advice=recommends
-        )
+        lines = [
+            "### Fraud Investigator Decision Card",
+            "",
+            "| Metric | Value |",
+            "| :--- | :--- |",
+            f"| **Fraud Probability** | `{probability:.2%}` |",
+            f"| **Risk Level** | {risk.risk_level.value} |",
+            f"| **Decision Threshold** | `{risk.threshold:.2%}` |",
+            f"| **Recommended Action** | {risk.action} |",
+            "",
+            "#### Main drivers of the model score",
+        ]
+        lines += [f"- **{d['feature']}** = `{d['value']}` (SHAP `{d['shap_impact']:+}` log-odds)"
+              for d in drivers[:CARD_DRIVERS]]
+        return BusinessExplanation(investigator_card="\n".join(lines), top_risk_drivers=drivers)

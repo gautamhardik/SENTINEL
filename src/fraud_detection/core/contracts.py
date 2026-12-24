@@ -1,17 +1,48 @@
 """
-Data Contracts and Type Definitions for Online Feature Engineering & Production Inference.
+Data contracts for online feature engineering and inference.
 """
+import math
 from dataclasses import dataclass, field
-from typing import Any, Dict, List
+from datetime import datetime
+from typing import Any, Dict, List, Mapping, Optional
 
-import pandas as pd
+from fraud_detection.exceptions import FeatureValidationError
+from fraud_detection.utils import parse_timestamp
+
+RAW_FIELDS = (
+    "transaction_id", "Timestamp", "From_Account", "To_Account", "From_Bank", "To_Bank",
+    "Amount_Paid", "Amount_Received", "Payment_Format", "Payment_Currency", "Receiving_Currency",
+)
+
+# The model was trained on the dataset's own names. The API also accepts the longer names used by the web form.
+PAYMENT_FORMAT_ALIASES = {
+    "Wire": "Wire",
+    "Wire Transfer": "Wire",
+    "ACH": "ACH",
+    "ACH Outbound": "ACH",
+    "Cheque": "Cheque",
+    "Credit Card": "Credit Card",
+    "Cash": "Cash",
+    "Cash Deposit": "Cash",
+    "Reinvestment": "Reinvestment",
+    "Bitcoin": "Bitcoin",
+}
+
+# Currency names of the IBM AML dataset and their ISO codes.
+CURRENCY_ALIASES = {
+    "US Dollar": "USD", "Euro": "EUR", "UK Pound": "GBP", "Canadian Dollar": "CAD", "Australian Dollar": "AUD",
+    "Yen": "JPY", "Yuan": "CNY", "Rupee": "INR", "Ruble": "RUB", "Swiss Franc": "CHF", "Shekel": "ILS",
+    "Saudi Riyal": "SAR", "Mexican Peso": "MXN", "Brazil Real": "BRL", "Bitcoin": "BTC",
+}
+
+HIGH_VALUE_THRESHOLD = 10000.0
 
 
-@dataclass
+@dataclass(frozen=True)
 class RawTransaction:
-    """Represents a raw business transaction payload."""
+    """A validated raw transaction. Build it with from_dict, which never fills in missing fields."""
     transaction_id: str
-    Timestamp: str
+    event_time: datetime
     From_Account: str
     To_Account: str
     From_Bank: str
@@ -21,53 +52,117 @@ class RawTransaction:
     Payment_Format: str
     Payment_Currency: str
     Receiving_Currency: str
-    is_amount_outlier: float = 0.0
-    extra: Dict[str, Any] = field(default_factory=dict)
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "RawTransaction":
+    def from_dict(cls, data: Mapping[Any, Any]) -> "RawTransaction":
+        missing = [name for name in RAW_FIELDS if _is_missing(data.get(name))]
+        if missing:
+            raise FeatureValidationError(f"Transaction is missing required fields: {missing}")
+
+        try:
+            event_time = parse_timestamp(_to_native(data["Timestamp"]))
+        except ValueError as exc:
+            raise FeatureValidationError(f"Invalid Timestamp: {exc}") from exc
+
+        payment_format = PAYMENT_FORMAT_ALIASES.get(str(data["Payment_Format"]).strip())
+        if payment_format is None:
+            raise FeatureValidationError(
+                f"Unknown Payment_Format {data['Payment_Format']!r}. Allowed: {sorted(PAYMENT_FORMAT_ALIASES)}"
+            )
+
         return cls(
-            transaction_id=str(data.get("transaction_id", data.get("transaction_key", "tx_001"))),
-            Timestamp=str(data.get("Timestamp", "2026-08-06 12:00:00")),
-            From_Account=str(data.get("From_Account", "acct_0")),
-            To_Account=str(data.get("To_Account", "acct_1")),
-            From_Bank=str(data.get("From_Bank", "10")),
-            To_Bank=str(data.get("To_Bank", "20")),
-            Amount_Paid=float(data.get("Amount_Paid", 0.0)),
-            Amount_Received=float(data.get("Amount_Received", 0.0)),
-            Payment_Format=str(data.get("Payment_Format", "ACH")),
-            Payment_Currency=str(data.get("Payment_Currency", "USD")),
-            Receiving_Currency=str(data.get("Receiving_Currency", "USD")),
-            is_amount_outlier=float(data["is_amount_outlier"]) if "is_amount_outlier" in data and data["is_amount_outlier"] is not None else (1.0 if float(data.get("Amount_Paid", 0.0)) > 10000.0 else 0.0),
-            extra=data
+            transaction_id=str(data["transaction_id"]).strip(),
+            event_time=event_time,
+            From_Account=str(data["From_Account"]).strip(),
+            To_Account=str(data["To_Account"]).strip(),
+            From_Bank=str(data["From_Bank"]).strip(),
+            To_Bank=str(data["To_Bank"]).strip(),
+            Amount_Paid=_to_amount(data["Amount_Paid"], "Amount_Paid"),
+            Amount_Received=_to_amount(data["Amount_Received"], "Amount_Received"),
+            Payment_Format=payment_format,
+            Payment_Currency=_to_currency(data["Payment_Currency"]),
+            Receiving_Currency=_to_currency(data["Receiving_Currency"]),
         )
 
+    @property
+    def is_amount_outlier(self) -> float:
+        """Always derived here; a caller cannot supply it."""
+        return 1.0 if self.Amount_Paid > HIGH_VALUE_THRESHOLD else 0.0
 
-@dataclass
+
+def _to_native(value: Any) -> Any:
+    """Converts pandas timestamps to datetime and leaves everything else unchanged."""
+    return value.to_pydatetime() if hasattr(value, "to_pydatetime") else value
+
+
+def _is_missing(value: Any) -> bool:
+    if value is None:
+        return True
+    if isinstance(value, float) and math.isnan(value):
+        return True
+    return isinstance(value, str) and not value.strip()
+
+
+def _to_currency(value: Any) -> str:
+    name = str(value).strip()
+    return CURRENCY_ALIASES.get(name, name)
+
+
+def _to_amount(value: Any, name: str) -> float:
+    try:
+        amount = float(value)
+    except (TypeError, ValueError) as exc:
+        raise FeatureValidationError(f"{name} must be a number, got {value!r}") from exc
+    if not math.isfinite(amount) or amount < 0:
+        raise FeatureValidationError(f"{name} must be a finite, non-negative number, got {value!r}")
+    return amount
+
+
+@dataclass(frozen=True)
+class SenderStats:
+    """Aggregates over the sender's transactions that were recorded earlier."""
+    count: int = 0
+    total_paid: float = 0.0
+    sum_sq_paid: float = 0.0
+    max_paid: float = 0.0
+    min_paid: float = 0.0
+    unique_receivers: int = 0
+    nearest_time: Optional[datetime] = None
+    recent_amounts: List[float] = field(default_factory=list)  # oldest first, at most 20
+
+
+@dataclass(frozen=True)
+class ReceiverStats:
+    """Aggregates over transactions into the receiving account that were recorded earlier."""
+    count: int = 0
+    total_received: float = 0.0
+    nearest_time: Optional[datetime] = None
+
+
+@dataclass(frozen=True)
+class PopulationStats:
+    """Running totals over every earlier transaction, used by the volume-ratio and z-score features."""
+    bank_count: float = 0.0
+    format_count: float = 0.0
+    currency_count: float = 0.0
+    total_count: float = 0.0
+    amount_sum: float = 0.0
+    amount_sum_sq: float = 0.0
+
+
+@dataclass(frozen=True)
 class HistoricalContext:
-    """Container holding historical context and reference priors for feature engineering."""
-    sender_history: pd.DataFrame = field(default_factory=pd.DataFrame)
-    receiver_history: pd.DataFrame = field(default_factory=pd.DataFrame)
-    sender_stats: Dict[str, Any] = field(default_factory=dict)
-    receiver_stats: Dict[str, Any] = field(default_factory=dict)
+    """Everything the feature builders need to know about the past."""
+    sender: SenderStats = field(default_factory=SenderStats)
+    receiver: ReceiverStats = field(default_factory=ReceiverStats)
+    population: PopulationStats = field(default_factory=PopulationStats)
     reference_priors: Dict[str, Any] = field(default_factory=dict)
-    is_cold_start_sender: bool = False
-    is_cold_start_receiver: bool = False
-
-
-@dataclass
-class FeatureVector:
-    """Container wrapping the engineered feature DataFrame ready for model preprocessing."""
-    df: pd.DataFrame
-    feature_count: int
-    raw_transaction_id: str
-
-
-@dataclass
-class FeatureValidationResult:
-    """Validation report tracking feature completeness, data types, NaNs, and ordering."""
-    is_valid: bool
-    errors: List[str] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
-    missing_features: List[str] = field(default_factory=list)
-    nan_features: List[str] = field(default_factory=list)
+
+    @property
+    def is_cold_start_sender(self) -> bool:
+        return self.sender.count == 0
+
+    @property
+    def is_cold_start_receiver(self) -> bool:
+        return self.receiver.count == 0

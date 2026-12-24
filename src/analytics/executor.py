@@ -33,7 +33,7 @@ class AnalyticsExecutor:
             raw_chunks = sql_content.split(";")
             statements = []
             for chunk in raw_chunks:
-                lines = [l for l in chunk.splitlines() if l.strip() and not l.strip().startswith("--")]
+                lines = [line for line in chunk.splitlines() if line.strip() and not line.strip().startswith("--")]
                 stmt = " ".join(lines).strip()
                 if stmt:
                     statements.append(stmt)
@@ -51,6 +51,7 @@ class AnalyticsExecutor:
                                 df = pl.DataFrame(rows, schema=cols, orient="row")
                             else:
                                 df = pl.DataFrame({"status": ["SUCCESS"]})
+                        conn.commit()  # each statement stands alone, as on DuckDB
                     else:
                         res = conn.execute(stmt)
                         if res.description:
@@ -68,6 +69,8 @@ class AnalyticsExecutor:
                     })
                 except Exception as e:
                     self.logger.error(f"Error executing statement {idx + 1}: {e}")
+                    if is_pg:
+                        conn.rollback()  # otherwise PostgreSQL rejects every following statement
                     results.append({
                         "statement_index": idx + 1,
                         "dataframe": pl.DataFrame({"error": [str(e)]}),

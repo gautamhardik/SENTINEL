@@ -1,7 +1,7 @@
 """
 FeatureRegistry managing active feature builder groups.
 """
-from typing import List
+from typing import List, Optional
 
 from fraud_detection.feature_engineering.builders import (
     BaseFeatureBuilder,
@@ -16,7 +16,7 @@ from fraud_detection.feature_engineering.builders import (
 class FeatureRegistry:
     """Registry maintaining active feature builder groups."""
 
-    def __init__(self, builders: List[BaseFeatureBuilder] = None):
+    def __init__(self, builders: Optional[List[BaseFeatureBuilder]] = None):
         if builders is not None:
             self.builders = list(builders)
         else:

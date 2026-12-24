@@ -6,11 +6,12 @@ import time
 from pathlib import Path
 from typing import Any, Dict, NamedTuple
 
+import duckdb
 import polars as pl
 
 from src.warehouse.database import CLEAN_DATA_PATH, DOCS_DIR, SQL_DIR, WarehouseConnection
 from src.warehouse.etl_engine import WarehouseETLEngine
-from src.warehouse.exceptions import ConnectionError
+from src.warehouse.exceptions import ConnectionError, ValidationError
 from src.warehouse.logger import SQLRunner, get_warehouse_logger
 from src.warehouse.metadata import generate_pipeline_metadata
 from src.warehouse.validator import WarehouseAudit, WarehouseValidator
@@ -59,18 +60,15 @@ class WarehouseETLPipeline:
         is_pg = self.db_conn.engine_type == "postgresql"
 
         try:
-            # Transaction BEGIN Block
-            if is_pg:
-                with conn.cursor() as cur:
-                    cur.execute("BEGIN;")
-            else:
+            # psycopg2 opens a transaction by itself; DuckDB needs to be told.
+            if not is_pg:
                 conn.execute("BEGIN TRANSACTION;")
 
             # 3. Setup Schemas & Views
             t2 = time.time()
             runner = SQLRunner(self.db_conn)
-            runner.execute_file(SQL_DIR / "01_schema.sql")
-            runner.execute_file(SQL_DIR / "02_views.sql")
+            runner.execute_file(SQL_DIR / "01_schema.sql", commit=False)
+            runner.execute_file(SQL_DIR / "02_views.sql", commit=False)
             stage_timings["3_schema_setup"] = round(time.time() - t2, 3)
 
             # 4. Load Dimensions & Facts via Vectorized Join Engine
@@ -86,25 +84,23 @@ class WarehouseETLPipeline:
             val_results, val_duration = validator.validate_warehouse()
             stage_timings["6_integrity_validation"] = val_duration
 
+            if val_results["validation_status"] != "PASSED":
+                raise ValidationError(f"Warehouse integrity checks failed: {val_results}")
+
             # Audit Trail Logging
             duration = round(time.time() - start_time, 2)
             auditor = WarehouseAudit(self.db_conn)
             audit_log = auditor.log_pipeline_run(
                 pipeline_name="WarehouseETLPipeline",
-                status=val_results.get("validation_status", "PASSED"),
+                status=val_results["validation_status"],
                 rows_extracted=df.height,
                 rows_inserted=fact_stats.get("total_inserted", 0),
                 duration_sec=duration
             )
 
             # Commit Transaction if all steps succeeded
-            if is_pg:
-                with conn.cursor() as cur:
-                    cur.execute("COMMIT;")
-                self.logger.info("ETL Transaction committed successfully.")
-            else:
-                conn.execute("COMMIT;")
-                self.logger.info("ETL Transaction committed successfully.")
+            conn.commit()
+            self.logger.info("ETL Transaction committed successfully.")
 
             duration = round(time.time() - start_time, 3)
             metadata_json_path = DOCS_DIR / "ETL_Pipeline_Metadata.json"
@@ -121,7 +117,7 @@ class WarehouseETLPipeline:
                 {"Stage": "1. Database Connection", "Status": "PASSED", "Timing (sec)": f"{stage_timings.get('1_connection_test', 0.0)}s", "Details": f"Engine: {self.db_conn.engine_type.upper()}"},
                 {"Stage": "2. Dimension Loading", "Status": "PASSED", "Timing (sec)": f"{stage_timings.get('4_dimension_loading', 0.0)}s", "Details": f"Loaded {len(dim_stats)} dimension tables"},
                 {"Stage": "3. Fact Table Loading", "Status": "PASSED", "Timing (sec)": f"{stage_timings.get('5_fact_loading', 0.0)}s", "Details": f"{fact_stats.get('total_inserted', 0):,} records inserted"},
-                {"Stage": "4. Warehouse Validation", "Status": val_results.get('validation_status'), "Timing (sec)": f"{stage_timings.get('6_integrity_validation', 0.0)}s", "Details": f"{val_results.get('orphan_from_account_keys')} orphan FKs"},
+                {"Stage": "4. Warehouse Validation", "Status": val_results.get('validation_status'), "Timing (sec)": f"{stage_timings.get('6_integrity_validation', 0.0)}s", "Details": f"{val_results['orphan_keys']} orphan FKs"},
                 {"Stage": "5. Audit & Metadata", "Status": "PASSED", "Timing (sec)": f"{duration}s", "Details": f"Run ID: {audit_log['run_id']} | {metadata['throughput_rows_per_sec']} rows/sec"}
             ])
 
@@ -137,15 +133,11 @@ class WarehouseETLPipeline:
                 summary_df=summary_df
             )
         except Exception as e:
-            if is_pg:
-                with conn.cursor() as cur:
-                    cur.execute("ROLLBACK;")
-            else:
-                try:
-                    conn.execute("ROLLBACK;")
-                except Exception:
-                    pass
+            try:
+                conn.rollback()
+            except duckdb.Error:
+                pass  # DuckDB has already ended the transaction
             self.logger.error(f"ETL Transaction failed and was rolled back: {e}")
-            raise e
+            raise
         finally:
             self.db_conn.close()

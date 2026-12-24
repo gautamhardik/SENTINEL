@@ -26,30 +26,29 @@ class WarehouseRepository:
         Returns a Polars DataFrame.
         """
         self.logger.info("Connecting to Data Warehouse via WarehouseRepository...")
-        conn = self.db_conn.connect()
-        limit_clause = f"LIMIT {limit}" if limit else ""
+        limit_clause = f"LIMIT {int(limit)}" if limit is not None else ""
         query = f"""
-            SELECT 
+            SELECT
                 f.transaction_key,
                 f.transaction_id,
                 f.time_key,
-                t.full_timestamp AS Timestamp,
+                t.full_timestamp AS "Timestamp",
                 f.from_bank_key,
-                b1.bank_id AS From_Bank,
+                b1.bank_id AS "From_Bank",
                 f.from_account_key,
-                a1.account_number AS From_Account,
+                a1.account_number AS "From_Account",
                 f.to_bank_key,
-                b2.bank_id AS To_Bank,
+                b2.bank_id AS "To_Bank",
                 f.to_account_key,
-                a2.account_number AS To_Account,
+                a2.account_number AS "To_Account",
                 f.payment_format_key,
-                fmt.format_name AS Payment_Format,
+                fmt.format_name AS "Payment_Format",
                 f.payment_currency_key,
-                c1.currency_code AS Payment_Currency,
+                c1.currency_code AS "Payment_Currency",
                 f.receiving_currency_key,
-                c2.currency_code AS Receiving_Currency,
-                f.amount_paid AS Amount_Paid,
-                f.amount_received AS Amount_Received,
+                c2.currency_code AS "Receiving_Currency",
+                f.amount_paid AS "Amount_Paid",
+                f.amount_received AS "Amount_Received",
                 f.is_amount_outlier,
                 f.is_laundering
             FROM fact_transactions f
@@ -63,11 +62,10 @@ class WarehouseRepository:
             JOIN dim_currency c2 ON f.receiving_currency_key = c2.currency_key
             ORDER BY t.full_timestamp ASC, f.transaction_key ASC
             {limit_clause};
-        """
+        """  # nosec B608
         try:
-            res = conn.execute(query).fetchall()
-            cols = [desc[0] for desc in conn.description]
-            df = pl.DataFrame(res, schema=cols, orient="row")
+            names, rows = self.db_conn.fetch(query)
+            df = pl.DataFrame(rows, schema=names, orient="row", infer_schema_length=None)
             df = df.with_columns([
                 pl.col("Timestamp").cast(pl.Datetime),
                 pl.col("Amount_Paid").cast(pl.Float64),

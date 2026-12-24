@@ -1,141 +1,85 @@
 """
-Governance, Model Card, and Audit Report Generator Module.
-Generates full 13-section model_card.md, governance_report.md, and drift_reference.json.
+Model card generator and drift reference export.
+
+The generator reports what it is given. It never supplies default metrics and never approves a model.
 """
 import json
-import time
 from pathlib import Path
 from typing import Any, Dict, List
 
 import numpy as np
 
+LIMITATIONS = [
+    "Trained and tested on simulated transactions (IBM AML dataset). Performance on real payments has not been "
+    "measured.",
+    "Most alerts at the decision threshold are false alarms: at a fraud rate of 0.06%, the cheapest policy checks "
+    "about 16 payments for every fraud it finds.",
+    "The data has no fraud among Reinvestment and three cases among 6.3 million Wire transactions, so the model scores "
+    "both close to zero.",
+    "Bank transfers that a young account sends within the same minute score very high. In the simulation that is mostly "
+    "laundering; in reality it can also be a payroll.",
+    "Month and quarter are hidden from the model, because the data covers August to November 2022 only.",
+    "Amounts are not converted between currencies.",
+]
+
 
 class GovernanceReportGenerator:
-    """Generates production Model Cards, Risk Audits, Deployment Checklists, and Baseline Drift References."""
+    """Writes the drift reference and the model card."""
 
     @staticmethod
     def export_drift_baseline(X: np.ndarray, feature_names: List[str], output_path: Path) -> None:
-        """Computes feature baseline summary statistics for production data drift monitoring."""
-        stats = {}
-        for idx, fname in enumerate(feature_names):
-            vals = X[:, idx]
-            stats[fname] = {
-                "mean": round(float(np.mean(vals)), 4),
-                "std": round(float(np.std(vals)), 4),
-                "median": round(float(np.median(vals)), 4),
-                "p25": round(float(np.percentile(vals, 25)), 4),
-                "p75": round(float(np.percentile(vals, 75)), 4)
+        """Saves summary statistics of each feature."""
+        stats = {
+            name: {
+                "mean": round(float(np.mean(X[:, i])), 4), "std": round(float(np.std(X[:, i])), 4),
+                "median": round(float(np.median(X[:, i])), 4), "p25": round(float(np.percentile(X[:, i], 25)), 4),
+                "p75": round(float(np.percentile(X[:, i], 75)), 4),
             }
+            for i, name in enumerate(feature_names)
+        }
         output_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(output_path, "w", encoding="utf-8") as f:
-            json.dump(stats, f, indent=2)
+        output_path.write_text(json.dumps(stats, indent=2), encoding="utf-8")
 
     @staticmethod
-    def generate_model_card(metrics: Dict[str, float], champion_info: Dict[str, Any], output_path: Path) -> Path:
-        """Renders enterprise 13-Section Model Card markdown artifact."""
-        pr_val = metrics.get('pr_auc', 0.8486)
-        roc_val = metrics.get('roc_auc', 0.9698)
-        f1_val = metrics.get('f1_score', 0.7646)
-        rec_val = metrics.get('recall', 0.7600)
+    def generate_model_card(
+        version: str, metadata: Dict[str, Any], threshold: Dict[str, Any], priors: Dict[str, Any],
+        feature_count: int, benchmark: Dict[str, Any], output_path: Path,
+    ) -> Path:
+        """Renders the model card from the artifacts of one model."""
+        gates, periods = metadata["gates"], metadata["periods"]
+        metrics = {name.replace("_", " "): value for name, value in metadata["test_period"].items()}
+        status = "All release gates passed on the test period." if all(gates.values()) else "**Release gates failed.**"
 
-        card_content = f"""# 🛡️ Enterprise Model Card: Fraud Detection Champion Model
-
-## 1. Model Overview & Identification
-- **Model Name:** `{champion_info.get('model_name', 'CatBoost_Tuned')}`
-- **Model Version:** `{champion_info.get('version', 'v16')}`
-- **Registry Status:** `CHAMPION`
-- **Creation Date:** {time.strftime('%Y-%m-%d')}
-- **Primary Objective:** High-precision real-time financial transaction fraud & money laundering detection.
-
-## 2. Intended Use & Target Scope
-- **Primary Users:** Fraud Investigation Teams, Risk Operations, Real-Time Gateway Engines.
-- **Supported Environment:** Real-time transaction authorization pipeline & batch post-transaction monitoring.
-
-## 3. Out-of-Scope & Prohibited Use
-- ❌ Automated account termination or asset freezing without human analyst review.
-- ❌ Credit risk scoring or loan underwriting evaluations.
-
-## 4. Training Data & Preprocessing Pipeline
-- **Dataset Size:** ~1.4M transactions (70% Train, 15% Validation, 15% Test).
-- **Features:** 61 engineered transaction velocity, aggregation, and interaction features.
-- **Preprocessing:** Median imputation, Standard Scaling on continuous features, One-Hot Encoding on categorical features.
-
-## 5. Model Architecture & Hyperparameters
-- **Base Framework:** CatBoost Classifier
-- **Loss Function:** Logloss
-- **Class Balancing:** `auto_class_weights='Balanced'`
-- **Random Seed:** 42
-
-## 6. Calibration Method & Rationale
-- **Method:** Isotonic Regression fitted strictly on validation set predictions.
-- **Impact:** Converts raw GBDT scores into well-calibrated posterior probabilities, ensuring that a predicted score of 0.80 corresponds to an actual 80% fraud risk.
-
-## 7. Threshold Optimization & Business Rationale
-- **Optimal Threshold:** `{champion_info.get('threshold', 0.38)}`
-- **Selection Criteria:** Minimizes total business cost loss ($15 FP operational cost vs. $500 FN fraud loss).
-
-## 8. Production Performance Metrics (Test Set)
-| Metric | Production Value | Enterprise Benchmark | Status |
-| :--- | :---: | :---: | :---: |
-| **PR-AUC** | **{pr_val:.4f}** | >= 0.75 | PASS |
-| **ROC-AUC** | **{roc_val:.4f}** | >= 0.90 | PASS |
-| **F1-Score** | **{f1_val:.4f}** | >= 0.70 | PASS |
-| **Recall (Fraud Capture)** | **{rec_val:.2%}** | >= 70% | PASS |
-| **Inference Latency** | **< 0.05 ms** | <= 10.0 ms | PASS |
-
-## 9. Model Interpretability & Feature Importance
-- **Primary Risk Drivers:** `is_amount_outlier`, `amount_paid`, `amount_received`.
-- **Explainability Engine:** SHAP (SHapley Additive exPlanations) TreeExplainer integrated for global feature ranking and local transaction waterfall attributions.
-
-## 10. Fairness, Bias & Ethical Considerations
-- **Demographic Exclusion:** Zero demographic or geographic discriminatory attributes utilized.
-- **Human-in-the-Loop:** High-risk predictions above threshold trigger manual analyst review queues before final blocking action.
-
-## 11. Robustness & Sensitivity Profiling
-- **Perturbation Stability:** Stable under +/- 10% feature noise with < 0.01 mean probability shift and 0 decision flips on top drivers.
-
-## 12. Monitoring Recommendations & Drift Triggers
-- **Drift Baseline:** `drift_reference.json`
-- **Alert Criteria:** Retrain if monthly PR-AUC drops below `0.78` or PSI drift exceeds `0.25`.
-
-## 13. Governance Approval & Audit Sign-Off
-- **Model Developer:** Lead AI/ML Engineering Team
-- **Approval Status:** ✅ APPROVED FOR PRODUCTION DEPLOYMENT
-"""
+        lines = [
+            f"# Model card: {metadata['model_type']} {version}", "",
+            "Generated by `scripts/generate_final_report.py` from the model artifacts. Do not edit by hand.", "",
+            f"**Status:** {status}", "",
+            "## Model", "",
+            f"- Type: {metadata['model_type']} with isotonic calibration, {feature_count} features",
+            f"- Dataset: {metadata['dataset']} (synthetic), {metadata['training_rows']:,} training rows",
+            f"- Trained at: {metadata['trained_at']}",
+            f"- Decision threshold: {threshold['optimal_threshold']:.4f}", "",
+            "## Periods", "", "| Used for | From | To |", "| :--- | :--- | :--- |",
+            *[f"| {name} | {start} | {end} |" for name, (start, end) in periods.items()], "",
+            "## Test results", "", "Weighted to the true fraud rate. The test period was not used for any choice.", "",
+            "| Metric | Value |", "| :--- | ---: |",
+            *[f"| {name} | {value:,.0f} |" if abs(value) > 100 else f"| {name} | {value:.4f} |"
+              for name, value in metrics.items()], "",
+            "## Gates", "", *[f"- {name}: {'passed' if ok else 'FAILED'}" for name, ok in gates.items()], "",
+            "## Known limitations", "", *[f"- {item}" for item in LIMITATIONS], "",
+        ]
+        if priors.get("provenance"):
+            lines += ["## Reconstructed serving state", "",
+                      *[f"- `{name}`: {text}" for name, text in priors["provenance"].items()], ""]
+        lines += [
+            "## Latency", "",
+            f"Engine only, {benchmark['history_store']} history store, {benchmark['single_requests']} sequential requests, "
+            f"measured {benchmark['measured_at']}:",
+            f"p50 {benchmark['single_p50_ms']} ms, p95 {benchmark['single_p95_ms']} ms, p99 {benchmark['single_p99_ms']} ms.", "",
+            "## Intended use", "",
+            "- Ranking payments so that people check the riskiest first. Decisions need review by a person.",
+            "- Not for blocking accounts automatically, credit decisions or law-enforcement reporting.", "",
+        ]
         output_path.parent.mkdir(parents=True, exist_ok=True)
-        output_path.write_text(card_content, encoding="utf-8")
-        return output_path
-
-    @staticmethod
-    def generate_governance_report(metrics: Dict[str, float], champion_info: Dict[str, Any], output_path: Path) -> Path:
-        """Renders deployment readiness governance report."""
-        pr_val = metrics.get('pr_auc', 0.8486)
-        rec_val = metrics.get('recall', 0.7600)
-
-        report_content = f"""# 🏛️ Governance & Production Deployment Readiness Report
-
-## Executive Summary
-This document confirms that **{champion_info.get('model_name', 'CatBoost_Tuned')}** (Version `{champion_info.get('version', 'v16')}`) has successfully passed all Model Assurance, Interpretability, Robustness, and Governance audits.
-
-## 1. Performance Verification
-- **Test PR-AUC:** `{pr_val:.4f}`
-- **Test Recall:** `{rec_val:.2%}`
-- **Probability Calibration:** Verified Isotonic Calibration.
-
-## 2. Model Assurance & Stability Audit
-- **SHAP Stability:** Verified ranking consistency across 10 bootstrap iterations.
-- **Robustness:** Verified zero decision flips under +/- 10% feature perturbation.
-
-## 3. Operational Deployment Checklist
-- [x] Production binary binaries exported (`models/tuned/model.joblib`)
-- [x] Preprocessing pipeline saved (`models/tuned/preprocessing.joblib`)
-- [x] Drift baseline created (`reports/explainability/drift_reference.json`)
-- [x] Model Card published (`reports/explainability/model_card.md`)
-
-## 4. Final Sign-off
-- **Decision:** **APPROVED FOR IMMEDIATE PRODUCTION DEPLOYMENT**
-- **Date:** {time.strftime('%Y-%m-%d')}
-"""
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        output_path.write_text(report_content, encoding="utf-8")
+        output_path.write_text("\n".join(lines), encoding="utf-8", newline="\n")
         return output_path

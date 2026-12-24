@@ -1,50 +1,42 @@
 """
-Test PredictionEngine dual-input overload capability (raw transactions vs pre-engineered vectors).
+PredictionEngine inputs: raw transactions and ready-made feature rows.
 """
 import pandas as pd
+import pytest
 
-from fraud_detection.factories import EngineFactory
-from fraud_detection.history import HistoryRepository
-from fraud_detection.registry import ArtifactLoader
-
-
-def test_prediction_engine_raw_dict(tmp_path):
-    """Verifies predict() with a raw transaction dictionary."""
-    repo = HistoryRepository(duckdb_path=tmp_path / "raw.duckdb", parquet_path=tmp_path / "raw.parquet")
-    engine = EngineFactory.create(history_repository=repo)
-    raw_tx = {
-        "transaction_id": "overload_raw_001",
-        "Timestamp": "2026-08-06 15:00:00",
-        "From_Account": "user_11",
-        "To_Account": "merchant_22",
-        "From_Bank": "10",
-        "To_Bank": "20",
-        "Amount_Paid": 450.0,
-        "Amount_Received": 450.0,
-        "Payment_Format": "ACH",
-        "Payment_Currency": "USD",
-        "Receiving_Currency": "USD"
-    }
-
-    session = engine.predict(raw_tx)
-    assert session is not None
-    assert session.request_id is not None
-    assert 0.0 <= session.calibrated_probability <= 1.0
+from fraud_detection.exceptions import FeatureValidationError
 
 
-def test_prediction_engine_pre_engineered_dataframe(tmp_path):
-    """Verifies predict() with a pre-engineered feature vector DataFrame."""
-    repo = HistoryRepository(duckdb_path=tmp_path / "pre.duckdb", parquet_path=tmp_path / "pre.parquet")
-    engine = EngineFactory.create(history_repository=repo)
-    loader = ArtifactLoader()
-    assets = loader.load_assets()
-    feature_order = assets["feature_order"]
+def test_dict_and_one_row_frame_give_the_same_score(engine, make_tx):
+    from_dict = engine.predict(make_tx())
+    from_frame = engine.predict(pd.DataFrame([make_tx()]))  # a replay of the same transaction
+    assert from_dict.raw_probability == from_frame.raw_probability
+    assert 0.0 <= from_dict.calibrated_probability <= 1.0
 
-    # Create dummy 1-row pre-engineered DataFrame
-    data = {col: [1.0] for col in feature_order}
-    df_pre_engineered = pd.DataFrame(data)
 
-    session = engine.predict(df_pre_engineered)
-    assert session is not None
-    assert session.request_id is not None
-    assert 0.0 <= session.calibrated_probability <= 1.0
+def test_feature_rows_are_scored_but_not_recorded(engine, make_tx):
+    features = engine.service.online_feature_service.build_features_single(make_tx())
+    session = engine.predict(features)
+    assert engine.history.get_account_history(["ACC_A"]).empty
+    assert session.raw_probability == engine.predict(make_tx()).raw_probability
+
+
+@pytest.mark.parametrize("field", ["transaction_id", "Amount_Paid", "Timestamp", "Payment_Currency"])
+def test_missing_fields_are_never_filled_in(engine, make_tx, field):
+    tx = make_tx()
+    with pytest.raises(FeatureValidationError, match=field):
+        engine.predict({k: v for k, v in tx.items() if k != field})
+    with pytest.raises(FeatureValidationError, match=field):
+        engine.predict({**tx, field: None})
+    assert engine.history.get_account_history(["ACC_A"]).empty
+
+
+def test_incomplete_feature_rows_are_refused(engine, make_tx):
+    features = engine.service.online_feature_service.build_features_single(make_tx())
+    with pytest.raises(FeatureValidationError):
+        engine.predict(features.drop(columns="numeric__hour"))
+
+
+def test_predict_takes_exactly_one_row(engine, make_tx):
+    with pytest.raises(FeatureValidationError):
+        engine.predict(pd.DataFrame([make_tx("A"), make_tx("B")]))

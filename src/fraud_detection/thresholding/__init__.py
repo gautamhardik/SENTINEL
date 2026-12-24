@@ -1,43 +1,49 @@
 """
-Threshold Engine Module categorizing calibrated probabilities into business RiskLevels.
+Threshold engine: maps calibrated probabilities to risk tiers and actions.
 """
+import math
+
 from fraud_detection.core import BaseThresholdEngine, RiskLevel, RiskResult
+from fraud_detection.exceptions import ConfigurationError, PredictionEngineError
+
+MONITORING_THRESHOLD = 0.10
+CRITICAL_THRESHOLD = 0.75
 
 
 class ThresholdEngine(BaseThresholdEngine):
-    """Maps calibrated fraud probabilities to business decision boundaries and RiskLevel tiers."""
+    """Single source of truth for the four-tier decision policy."""
 
-    def __init__(self, optimal_threshold: float = 0.26):
+    def __init__(
+        self, optimal_threshold: float, monitoring_threshold: float = MONITORING_THRESHOLD,
+        critical_threshold: float = CRITICAL_THRESHOLD,
+    ):
+        if not 0 < monitoring_threshold < optimal_threshold < critical_threshold <= 1:
+            raise ConfigurationError(
+                "Thresholds must satisfy 0 < monitoring < decision < critical <= 1, got "
+                f"{monitoring_threshold}, {optimal_threshold}, {critical_threshold}"
+            )
         self.optimal_threshold = optimal_threshold
+        self.monitoring_threshold = monitoring_threshold
+        self.critical_threshold = critical_threshold
 
     def evaluate(self, calibrated_prob: float) -> RiskResult:
         prob = float(calibrated_prob)
+        if not math.isfinite(prob):
+            raise PredictionEngineError("Cannot assign a risk tier to a non-finite probability.")
 
-        if prob >= 0.75:
-            risk = RiskLevel.CRITICAL
-            decision = "FLAGGED_CRITICAL_FRAUD"
-            action = "IMMEDIATE_BLOCK_AND_FREEZE"
-            reason = f"Extreme fraud probability ({prob:.1%}) exceeds critical 75% boundary."
+        if prob >= self.critical_threshold:
+            risk, decision, action = RiskLevel.CRITICAL, "FLAGGED_CRITICAL_FRAUD", "DECLINE_IMMEDIATELY"
+            reason = f"Probability {prob:.1%} is at or above the critical boundary {self.critical_threshold:.0%}."
         elif prob >= self.optimal_threshold:
-            risk = RiskLevel.HIGH
-            decision = "FLAGGED_FRAUD"
-            action = "HOLD_FOR_MANUAL_INVESTIGATION"
-            reason = f"Calibrated fraud probability ({prob:.1%}) exceeds optimal business threshold ({self.optimal_threshold:.2f})."
-        elif prob >= 0.10:
-            risk = RiskLevel.MEDIUM
-            decision = "APPROVED_WITH_MONITORING"
-            action = "AUTO_APPROVE_STEP_UP_AUTH"
-            reason = f"Moderate fraud probability ({prob:.1%}); requires step-up authentication check."
+            risk, decision, action = RiskLevel.HIGH, "FLAGGED_FRAUD", "HOLD_FOR_MANUAL_INVESTIGATION"
+            reason = f"Probability {prob:.1%} is at or above the decision threshold {self.optimal_threshold:.1%}."
+        elif prob >= self.monitoring_threshold:
+            risk, decision, action = RiskLevel.MEDIUM, "APPROVED_WITH_MONITORING", "MONITOR"
+            reason = f"Probability {prob:.1%} is below the decision threshold but above {self.monitoring_threshold:.0%}."
         else:
-            risk = RiskLevel.LOW
-            decision = "APPROVED_LEGITIMATE"
-            action = "AUTO_APPROVE"
-            reason = f"Low fraud probability ({prob:.1%}); clean transaction."
+            risk, decision, action = RiskLevel.LOW, "APPROVED_LEGITIMATE", "APPROVE"
+            reason = f"Probability {prob:.1%} is below {self.monitoring_threshold:.0%}."
 
         return RiskResult(
-            decision=decision,
-            risk_level=risk,
-            threshold=self.optimal_threshold,
-            action=action,
-            trigger_reason=reason
+            decision=decision, risk_level=risk, threshold=self.optimal_threshold, action=action, trigger_reason=reason
         )

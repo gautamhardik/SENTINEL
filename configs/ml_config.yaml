@@ -1,6 +1,7 @@
 # Enterprise Machine Learning Platform Configuration (Phase 5)
 
 project_name: "Enterprise Fraud Detection Platform"
+dataset: "IBM AML LI-Large"
 seed: 42
 target_column: "is_laundering"
 id_columns:
@@ -32,6 +33,9 @@ temporal_split:
   validation_ratio: 0.15
   test_ratio: 0.15
   timestamp_column: "Timestamp"
+  # The simulation stops creating normal traffic after 5 November 2022 and only finishes laundering patterns: about
+  # 6,500 rows, more than half of them fraud. Left in, they fall into the test period and inflate every metric.
+  end_before: "2022-11-06"
 
 models:
   enabled:
@@ -52,13 +56,21 @@ calibration:
   cv: "prefit"
 
 threshold:
-  search_start: 0.05
+  search_start: 0.05        # used by notebook 05 only
   search_end: 0.95
   search_step: 0.01
   default_threshold: 0.50
   business_cost:
     false_negative_cost: 500.0  # Avg loss from missed fraud
     false_positive_cost: 15.0   # Operational investigation cost
+  tiers:
+    monitoring_fraction_of_threshold: 0.4
+    critical_threshold: 0.75
+
+# Release conditions checked on the test period by scripts/train_and_validate_large.py
+gates:
+  min_pr_auc_lift: 10.0                 # PR-AUC divided by the fraud rate (a random model has 1)
+  max_relative_calibration_error: 0.25  # |mean probability - fraud rate| / fraud rate
 
 outputs:
   reports_dir: "reports"

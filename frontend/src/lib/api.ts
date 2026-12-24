@@ -1,30 +1,42 @@
-import { TransactionPayload, PredictionResponse, ApiErrorPayload } from './types';
+import { ApiErrorPayload, PredictionResponse, TransactionPayload } from './types';
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
 
 export async function predictTransaction(payload: TransactionPayload): Promise<PredictionResponse> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/predict`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Accept': 'application/json',
-    },
-    body: JSON.stringify(payload),
-  });
-
-  if (!response.ok) {
-    let errorData: ApiErrorPayload;
-    try {
-      errorData = await response.json();
-    } catch {
-      throw new Error(`HTTP Error ${response.status}: ${response.statusText}`);
-    }
-    
-    if (errorData?.error?.message) {
-      throw new Error(errorData.error.message);
-    }
-    throw new Error(`API Request failed with status ${response.status}`);
+  let response: Response;
+  try {
+    response = await fetch('/api/v1/predict', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    throw new ApiError('The server cannot be reached. Check your connection.', 0);
   }
 
+  if (!response.ok) {
+    const body: Partial<ApiErrorPayload> | null = await response.json().catch(() => null);
+    throw new ApiError(describe(body) ?? `The request failed with status ${response.status}.`, response.status);
+  }
   return response.json();
+}
+
+function describe(body: Partial<ApiErrorPayload> | null): string | undefined {
+  if (!body?.error?.message) return undefined;
+  const fields = (body.error.details ?? []).map((d) => `${d.loc[d.loc.length - 1]}: ${d.msg}`);
+  return fields.length ? `${body.error.message}. ${fields.join('; ')}` : body.error.message;
+}
+
+export async function isBackendOnline(): Promise<boolean> {
+  try {
+    const response = await fetch('/api/health', { cache: 'no-store' });
+    return response.ok && (await response.json()).online === true;
+  } catch {
+    return false;
+  }
 }

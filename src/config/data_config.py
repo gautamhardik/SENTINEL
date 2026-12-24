@@ -29,10 +29,15 @@ COLUMN_RENAMING_MAP = {
 }
 
 # Domain Rule Constants & Allowed Categories
-ALLOWED_CURRENCIES = ["USD", "EUR", "GBP", "JPY", "CAD", "AUD", "CHF", "CNY", "INR", "BRL"]
+# The IBM AML dataset uses full currency names; other sources use ISO codes.
+ALLOWED_CURRENCIES = [
+    "USD", "EUR", "GBP", "JPY", "CAD", "AUD", "CHF", "CNY", "INR", "BRL",
+    "US Dollar", "Euro", "UK Pound", "Yen", "Canadian Dollar", "Australian Dollar", "Swiss Franc", "Yuan", "Rupee",
+    "Brazil Real", "Ruble", "Shekel", "Saudi Riyal", "Mexican Peso", "Bitcoin",
+]
 ALLOWED_PAYMENT_FORMATS = [
     "Credit Card", "Debit Card", "ACH", "Wire", "Cheque",
-    "Cash", "Rebalancing", "Cross Border", "Bitcoin"
+    "Cash", "Reinvestment", "Rebalancing", "Cross Border", "Bitcoin"
 ]
 
 # Business Thresholds & Risk Limits

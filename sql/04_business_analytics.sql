@@ -9,10 +9,10 @@
 SELECT 
     COUNT(*) AS total_transactions,
     SUM(is_laundering) AS fraud_transactions,
-    ROUND((SUM(is_laundering)::FLOAT / COUNT(*)) * 100, 2) AS fraud_rate_pct,
+    ROUND((SUM(is_laundering) * 1.0 / COUNT(*)) * 100, 2) AS fraud_rate_pct,
     SUM(amount_paid) AS total_volume_paid,
     SUM(CASE WHEN is_laundering = 1 THEN amount_paid ELSE 0 END) AS total_fraud_volume,
-    ROUND((SUM(CASE WHEN is_laundering = 1 THEN amount_paid ELSE 0 END)::FLOAT / MAX(amount_paid)) * 100, 2) AS fraud_loss_pct
+    ROUND((SUM(CASE WHEN is_laundering = 1 THEN amount_paid ELSE 0 END) * 1.0 / NULLIF(SUM(amount_paid), 0)) * 100, 2) AS fraud_loss_pct
 FROM fact_transactions;
 
 -- Q2: Average, Median & Extremes
@@ -34,8 +34,8 @@ FROM fact_transactions;
 -- Q4: Daily Average Volume SLA
 SELECT 
     COUNT(DISTINCT t.full_timestamp::DATE) AS total_operating_days,
-    ROUND(COUNT(*)::FLOAT / COUNT(DISTINCT t.full_timestamp::DATE), 2) AS avg_daily_tx_count,
-    ROUND(SUM(amount_paid)::FLOAT / COUNT(DISTINCT t.full_timestamp::DATE), 2) AS avg_daily_volume
+    ROUND(COUNT(*) * 1.0 / COUNT(DISTINCT t.full_timestamp::DATE), 2) AS avg_daily_tx_count,
+    ROUND(SUM(amount_paid) * 1.0 / COUNT(DISTINCT t.full_timestamp::DATE), 2) AS avg_daily_volume
 FROM fact_transactions f
 JOIN dim_time t ON f.time_key = t.time_key;
 
@@ -66,7 +66,7 @@ SELECT
     t.is_weekend,
     COUNT(*) AS transaction_count,
     SUM(f.is_laundering) AS fraud_count,
-    ROUND((SUM(f.is_laundering)::FLOAT / COUNT(*)) * 100, 2) AS fraud_rate_pct
+    ROUND((SUM(f.is_laundering) * 1.0 / COUNT(*)) * 100, 2) AS fraud_rate_pct
 FROM fact_transactions f
 JOIN dim_time t ON f.time_key = t.time_key
 GROUP BY t.is_weekend;
@@ -80,7 +80,7 @@ SELECT
     t.full_timestamp::DATE AS transaction_date,
     COUNT(*) AS total_transactions,
     SUM(f.is_laundering) AS fraud_cases,
-    ROUND((SUM(f.is_laundering)::FLOAT / COUNT(*)) * 100, 2) AS daily_fraud_rate_pct,
+    ROUND((SUM(f.is_laundering) * 1.0 / COUNT(*)) * 100, 2) AS daily_fraud_rate_pct,
     SUM(f.amount_paid) AS total_daily_volume
 FROM fact_transactions f
 JOIN dim_time t ON f.time_key = t.time_key
@@ -92,7 +92,7 @@ SELECT
     t.hour,
     COUNT(*) AS transaction_count,
     SUM(f.is_laundering) AS fraud_count,
-    ROUND((SUM(f.is_laundering)::FLOAT / COUNT(*)) * 100, 2) AS hourly_fraud_rate_pct,
+    ROUND((SUM(f.is_laundering) * 1.0 / COUNT(*)) * 100, 2) AS hourly_fraud_rate_pct,
     SUM(f.amount_paid) AS total_hourly_volume
 FROM fact_transactions f
 JOIN dim_time t ON f.time_key = t.time_key
@@ -128,7 +128,7 @@ ORDER BY t.year, t.quarter;
 SELECT 
     COUNT(*) AS night_tx_count,
     SUM(f.is_laundering) AS night_fraud_count,
-    ROUND((SUM(f.is_laundering)::FLOAT / COUNT(*)) * 100, 2) AS night_fraud_rate_pct
+    ROUND((SUM(f.is_laundering) * 1.0 / COUNT(*)) * 100, 2) AS night_fraud_rate_pct
 FROM fact_transactions f
 JOIN dim_time t ON f.time_key = t.time_key
 WHERE t.hour BETWEEN 0 AND 5;
@@ -137,7 +137,7 @@ WHERE t.hour BETWEEN 0 AND 5;
 SELECT 
     COUNT(*) AS day_tx_count,
     SUM(f.is_laundering) AS day_fraud_count,
-    ROUND((SUM(f.is_laundering)::FLOAT / COUNT(*)) * 100, 2) AS day_fraud_rate_pct
+    ROUND((SUM(f.is_laundering) * 1.0 / COUNT(*)) * 100, 2) AS day_fraud_rate_pct
 FROM fact_transactions f
 JOIN dim_time t ON f.time_key = t.time_key
 WHERE t.hour BETWEEN 9 AND 17;
@@ -229,11 +229,11 @@ LIMIT 10;
 SELECT 
     fa.account_number,
     SUM(f.amount_paid) AS customer_volume,
-    ROUND((SUM(f.amount_paid)::FLOAT / (SELECT SUM(amount_paid) FROM fact_transactions)) * 100, 2) AS volume_share_pct
+    ROUND((SUM(f.amount_paid) * 1.0 / (SELECT SUM(amount_paid) FROM fact_transactions)) * 100, 2) AS volume_share_pct
 FROM fact_transactions f
 JOIN dim_account fa ON f.from_account_key = fa.account_key
 GROUP BY fa.account_number
-HAVING (SUM(f.amount_paid)::FLOAT / (SELECT SUM(amount_paid) FROM fact_transactions)) * 100 > 1.0;
+HAVING (SUM(f.amount_paid) * 1.0 / (SELECT SUM(amount_paid) FROM fact_transactions)) * 100 > 1.0;
 
 -- Q22: Active Account Diversity Check
 SELECT 
@@ -250,7 +250,7 @@ SELECT
     b.bank_name,
     COUNT(f.transaction_key) AS total_processed_tx,
     SUM(f.is_laundering) AS total_fraud_tx,
-    ROUND((SUM(f.is_laundering)::FLOAT / COUNT(f.transaction_key)) * 100, 2) AS bank_fraud_rate_pct,
+    ROUND((SUM(f.is_laundering) * 1.0 / COUNT(f.transaction_key)) * 100, 2) AS bank_fraud_rate_pct,
     SUM(f.amount_paid) AS total_volume
 FROM dim_bank b
 JOIN fact_transactions f ON b.bank_key = f.from_bank_key
@@ -275,7 +275,7 @@ SELECT
     CASE WHEN f.from_bank_key = f.to_bank_key THEN 'Intra-Bank' ELSE 'Inter-Bank' END AS transfer_type,
     COUNT(*) AS total_tx,
     SUM(f.is_laundering) AS fraud_tx,
-    ROUND((SUM(f.is_laundering)::FLOAT / COUNT(*)) * 100, 2) AS fraud_rate_pct
+    ROUND((SUM(f.is_laundering) * 1.0 / COUNT(*)) * 100, 2) AS fraud_rate_pct
 FROM fact_transactions f
 GROUP BY CASE WHEN f.from_bank_key = f.to_bank_key THEN 'Intra-Bank' ELSE 'Inter-Bank' END;
 
@@ -284,7 +284,7 @@ SELECT
     pf.format_name AS payment_format,
     COUNT(f.transaction_key) AS transaction_count,
     SUM(f.is_laundering) AS fraud_count,
-    ROUND((SUM(f.is_laundering)::FLOAT / COUNT(f.transaction_key)) * 100, 2) AS format_fraud_rate_pct,
+    ROUND((SUM(f.is_laundering) * 1.0 / COUNT(f.transaction_key)) * 100, 2) AS format_fraud_rate_pct,
     SUM(f.amount_paid) AS total_volume
 FROM dim_payment_format pf
 JOIN fact_transactions f ON pf.payment_format_key = f.payment_format_key
@@ -327,7 +327,7 @@ ORDER BY fraud_fx_tx DESC;
 SELECT 
     b.bank_name,
     SUM(f.amount_paid) AS processed_volume,
-    ROUND((SUM(f.amount_paid)::FLOAT / (SELECT SUM(amount_paid) FROM fact_transactions)) * 100, 2) AS market_share_pct
+    ROUND((SUM(f.amount_paid) * 1.0 / (SELECT SUM(amount_paid) FROM fact_transactions)) * 100, 2) AS market_share_pct
 FROM dim_bank b
 JOIN fact_transactions f ON b.bank_key = f.from_bank_key
 GROUP BY b.bank_name
@@ -413,7 +413,7 @@ WHERE f.amount_paid BETWEEN 9000 AND 9999;
 SELECT 
     COUNT(*) AS outlier_flagged_tx,
     SUM(is_laundering) AS outlier_fraud_cases,
-    ROUND((SUM(is_laundering)::FLOAT / COUNT(*)) * 100, 2) AS outlier_fraud_rate_pct
+    ROUND((SUM(is_laundering) * 1.0 / COUNT(*)) * 100, 2) AS outlier_fraud_rate_pct
 FROM fact_transactions
 WHERE is_amount_outlier = 1;
 

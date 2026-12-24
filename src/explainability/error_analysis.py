@@ -1,7 +1,7 @@
 """
 Error Diagnostics & Robustness Engine: Analyzes False Positives, False Negatives, high-confidence errors, systematic feature profiling, and multi-feature perturbation matrix.
 """
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Sequence
 
 import numpy as np
 import polars as pl
@@ -65,7 +65,7 @@ class ErrorDiagnosticsEngine:
         }
 
     @staticmethod
-    def run_robustness_perturbations(model: Any, X: np.ndarray, feature_indices: List[int], feature_names: List[str], scale_factors: List[float] = [0.90, 0.95, 1.05, 1.10, 1.25], threshold: float = 0.38) -> pl.DataFrame:
+    def run_robustness_perturbations(model: Any, X: np.ndarray, feature_indices: List[int], feature_names: List[str], scale_factors: Sequence[float] = (0.90, 0.95, 1.05, 1.10, 1.25), threshold: float = 0.38) -> pl.DataFrame:
         """Tests prediction stability under multi-feature perturbations (+/- 5%, 10%, 25%)."""
         raw_model = model.estimator if hasattr(model, "estimator") else model
         base_probs = raw_model.predict_proba(X)[:, 1] if hasattr(raw_model, "predict_proba") else raw_model.predict(X)

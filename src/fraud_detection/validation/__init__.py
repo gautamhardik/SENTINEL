@@ -1,69 +1,44 @@
 """
-Feature Validator Module checking input DataFrame schemas, datatypes, missing columns, and bounds.
+Schema checks on raw or engineered input frames.
 """
-from typing import Any, Dict, List, Optional
+from typing import List, Optional
 
-import numpy as np
 import pandas as pd
 
 from fraud_detection.core import BaseValidator, ValidationResult
-from fraud_detection.exceptions import FeatureValidationError, SchemaMismatchError
 
 
 class FeatureValidator(BaseValidator):
-    """Validates incoming transaction payloads against expected feature schema with thread-safe read-only checks."""
+    """Checks that a frame has every required column and no missing values. Never modifies its input."""
 
     def __init__(self, raw_features: List[str], feature_order: Optional[List[str]] = None):
-        self.raw_features = list(raw_features)  # Defensive copy
-        self.feature_order = list(feature_order) if feature_order is not None else []
+        self.raw_features = list(raw_features)
+        self.feature_order = list(feature_order or [])
+
+    def is_engineered(self, df: pd.DataFrame) -> bool:
+        """True if the frame already contains model features rather than raw transaction fields."""
+        return any(name in df.columns for name in self.feature_order)
 
     def validate(self, df: pd.DataFrame) -> ValidationResult:
-        errors = []
-        warnings = []
+        if not isinstance(df, pd.DataFrame) or df.empty:
+            return ValidationResult(is_valid=False, errors=["Input must be a non-empty DataFrame."])
 
-        if df is None or not isinstance(df, pd.DataFrame) or df.empty:
-            errors.append("Input DataFrame payload is empty, None, or improperly formatted.")
-            return ValidationResult(is_valid=False, errors=errors)
+        required = self.feature_order if self.is_engineered(df) else self.raw_features
+        errors, warnings = [], []
 
-        df_cols_set = set(df.columns)
+        missing = [name for name in required if name not in df.columns]
+        if len(missing) == 1:
+            errors.append(f"Missing required feature column: '{missing[0]}'.")
+        elif missing:
+            errors.append(f"Missing {len(missing)} required feature columns: {missing[:4]}.")
 
-        # Check if df contains engineered features (prefix "numeric__") or model feature_order
-        is_engineered = any(c in df_cols_set for c in self.feature_order) or any(c.startswith("numeric__") for c in df.columns)
+        present = [name for name in required if name in df.columns]
+        with_nulls = [name for name in present if df[name].isnull().any()]
+        if with_nulls:
+            errors.append(f"Missing values in columns: {with_nulls[:4]}.")
 
-        if is_engineered and self.feature_order:
-            target_features = self.feature_order
-        else:
-            # Always validate against raw_features for raw transaction payloads
-            target_features = self.raw_features
+        extra = [name for name in df.columns if name not in set(required)]
+        if extra:
+            warnings.append(f"Ignored {len(extra)} unknown columns, for example {extra[:3]}.")
 
-        # 1. Missing columns check
-        missing_cols = [c for c in target_features if c not in df_cols_set]
-        if missing_cols:
-            if len(missing_cols) == 1:
-                errors.append(f"Missing required feature column: '{missing_cols[0]}'. Payload schema does not match model requirements.")
-            else:
-                errors.append(f"Missing {len(missing_cols)} required feature columns: {missing_cols[:4]} (total missing: {len(missing_cols)}).")
-
-        # 2. Unexpected extra columns check (Warning)
-        target_set = set(target_features)
-        extra_cols = [c for c in df.columns if c not in target_set]
-        if extra_cols:
-            warnings.append(f"Payload contains {len(extra_cols)} unmapped columns ({extra_cols[:3]}) which will be excluded from feature vector.")
-
-        # 3. Read-only Null values check
-        if not missing_cols and target_features:
-            sub_df = df[target_features]
-            null_cols = sub_df.columns[sub_df.isnull().any()].tolist()
-            if null_cols:
-                null_cnt = int(sub_df[null_cols].isnull().sum().sum())
-                warnings.append(f"Payload contains {null_cnt} missing values across columns {null_cols[:3]}; median imputation will be automatically applied.")
-
-        is_valid = len(errors) == 0
-        passed_cnt = len(target_features) - len(missing_cols)
-
-        return ValidationResult(
-            is_valid=is_valid,
-            errors=errors,
-            warnings=warnings,
-            passed_count=passed_cnt
-        )
+        return ValidationResult(not errors, errors, warnings, passed_count=len(present) - len(with_nulls))

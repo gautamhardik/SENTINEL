@@ -1,33 +1,40 @@
 """
-Generic utilities for UUID generation, string hashing, timing, and version resolution.
+Small shared helpers: request ids and timestamp parsing.
 """
-import hashlib
-import time
 import uuid
-from typing import Any, Dict
+from datetime import datetime, timezone
+from typing import Any
 
 
 def generate_request_id() -> str:
-    """Generates unique UUID4 request tracing ID."""
+    """Generates a unique request tracing id."""
     return f"req_{uuid.uuid4().hex[:12]}"
 
 
-def hash_payload(payload_str: str) -> str:
-    """Computes SHA-256 hash of payload string for caching or idempotency checks."""
-    return hashlib.sha256(payload_str.encode("utf-8")).hexdigest()[:16]
+def utc_now() -> datetime:
+    """Current time as a naive UTC datetime, the convention used by the history store."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
-class Timer:
-    """Context manager measuring execution duration in milliseconds."""
-    def __enter__(self):
-        self.start = time.time()
-        return self
+def parse_timestamp(value: Any) -> datetime:
+    """
+    Parses an ISO 8601 timestamp into a naive UTC datetime.
 
-    def __exit__(self, exc_type, exc_val, exc_tb):
-        self.end = time.time()
+    Values with an offset are converted to UTC; values without one are taken to be UTC.
+    Raises ValueError for anything else, so that a bad timestamp can never be replaced silently.
+    """
+    if isinstance(value, datetime):
+        parsed = value
+    elif isinstance(value, str) and value.strip():
+        text = value.strip()
+        if text[-1] in "zZ":
+            text = text[:-1] + "+00:00"
+        if len(text) < 16:
+            raise ValueError(f"Timestamp must contain a date and a time: {value!r}")
+        parsed = datetime.fromisoformat(text)
+    else:
+        raise ValueError(f"Timestamp must be an ISO 8601 string or datetime, got {value!r}")
 
-    @property
-    def duration_ms(self) -> float:
-        if hasattr(self, "end"):
-            return round((self.end - self.start) * 1000.0, 4)
-        return round((time.time() - self.start) * 1000.0, 4)
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone(timezone.utc).replace(tzinfo=None)
+    return parsed

@@ -1,0 +1,3 @@
+# Tests, linting and the offline training scripts. Notebooks need more: pip install -e ".[notebooks]"
+-r requirements.txt
+-r requirements-dev.in

@@ -48,7 +48,7 @@ class SQLRunner:
     def __init__(self, db_conn: WarehouseConnection):
         self.db_conn = db_conn
 
-    def execute_file(self, sql_file_path: Union[str, Path]) -> None:
+    def execute_file(self, sql_file_path: Union[str, Path], commit: bool = True) -> None:
         sql_file_path = Path(sql_file_path)
         if not sql_file_path.exists():
             raise FileNotFoundError(f"SQL script file not found at: {sql_file_path}")
@@ -57,13 +57,16 @@ class SQLRunner:
             sql_script = f.read()
 
         conn = self.db_conn.connect()
-        statements = [stmt.strip() for stmt in sql_script.split(";") if stmt.strip()]
+        # Comments are removed first, so that a semicolon inside a comment does not split a statement.
+        lines = [line for line in sql_script.splitlines() if not line.lstrip().startswith("--")]
+        statements = [stmt.strip() for stmt in "\n".join(lines).split(";") if stmt.strip()]
 
         if self.db_conn.engine_type == "postgresql":
             with conn.cursor() as cur:
                 for stmt in statements:
                     cur.execute(stmt)
-            conn.commit()
+            if commit:
+                conn.commit()
         else:
             for stmt in statements:
                 conn.execute(stmt)
@@ -73,10 +76,9 @@ class SQLRunner:
         if self.db_conn.engine_type == "postgresql":
             with conn.cursor() as cur:
                 cur.execute(query)
-                if cur.description:
-                    return cur.fetchall()
+                rows = cur.fetchall() if cur.description else None
             conn.commit()
-            return None
+            return rows
         else:
             res = conn.execute(query)
             if res.description:

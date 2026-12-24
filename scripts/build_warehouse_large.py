@@ -19,10 +19,10 @@ def main():
     start_time = time.time()
     parquet_path = "data/cleaned/transactions_clean.parquet"
     accounts_csv_path = "data/raw/LI-Large_accounts.csv"
-    db_path = "data/warehouse.duckdb"
+    db_path = "data/li_large.duckdb"  # not warehouse.duckdb, which has a different schema
 
     if os.path.exists(db_path):
-        os.remove(db_path)
+        sys.exit(f"{db_path} already exists. Move or delete it first; this script will not overwrite it.")
 
     conn = duckdb.connect(db_path)
 
@@ -30,8 +30,8 @@ def main():
 
     # Fact Transactions
     conn.execute(f"""
-        CREATE TABLE fact_transactions AS 
-        SELECT 
+        CREATE TABLE fact_transactions AS
+        SELECT
             TransactionID,
             Timestamp,
             From_Bank,
@@ -45,7 +45,7 @@ def main():
             Payment_Format,
             Is_Laundering
         FROM read_parquet('{parquet_path}');
-    """)
+    """)  # nosec B608
 
     # Create indexes for optimal querying
     print("Creating indexes on fact_transactions...")
@@ -66,14 +66,14 @@ def main():
     if os.path.exists(accounts_csv_path):
         conn.execute(f"""
             CREATE TABLE dim_accounts AS
-            SELECT 
+            SELECT
                 "Bank Name" AS Bank_Name,
                 "Bank ID" AS Bank_ID,
                 "Account Number" AS Account_Number,
                 "Entity ID" AS Entity_ID,
                 "Entity Name" AS Entity_Name
             FROM read_csv_auto('{accounts_csv_path}');
-        """)
+        """)  # nosec B608
     else:
         conn.execute("""
             CREATE TABLE dim_accounts AS

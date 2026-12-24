@@ -60,7 +60,7 @@ class SHAPAnalysisEngine:
         n_samples = int(len(X) * sample_ratio)
         rankings = []
 
-        for b in range(n_bootstrap):
+        for _ in range(n_bootstrap):
             idx = np.random.choice(len(X), size=n_samples, replace=True)
             shap_b = self.compute_shap_values(X[idx])
             imp_b = np.mean(np.abs(shap_b), axis=0)

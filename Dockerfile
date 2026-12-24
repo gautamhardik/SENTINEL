@@ -1,59 +1,30 @@
-# Production Dockerfile for Sentinel Risk Engine FastAPI Backend
+# Scoring API
 FROM python:3.11-slim AS builder
+WORKDIR /build
+COPY requirements.txt ./
+RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 
-WORKDIR /app
-
-# Install build dependencies
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
-    libpq-dev \
-    libgomp1 \
-    && rm -rf /var/lib/apt/lists/*
-
-# Copy python dependency specifications
-COPY requirements.txt pyproject.toml ./
-
-# Install python dependencies into wheel cache
-RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir -r requirements.txt && \
-    pip install --no-cache-dir uvicorn gunicorn
-
-# Production runtime stage
 FROM python:3.11-slim AS runner
-
+# LightGBM needs the OpenMP runtime.
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 && rm -rf /var/lib/apt/lists/* \
+    && adduser --system --group --no-create-home sentinel
 WORKDIR /app
-
-# Install runtime system libraries (including libgomp1 for ARM64 LightGBM execution)
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    libpq5 \
-    libgomp1 \
-    curl \
-    && rm -rf /var/lib/apt/lists/*
-
-
-# Copy installed python site-packages from builder
-COPY --from=builder /usr/local/lib/python3.11/site-packages /usr/local/lib/python3.11/site-packages
-COPY --from=builder /usr/local/bin /usr/local/bin
-
-# Copy application source code and model artifacts
-COPY src/ /app/src/
+COPY --from=builder /install /usr/local
+COPY src/fraud_detection/ /app/src/fraud_detection/
+# The registry, the champion and any promoted candidate (.dockerignore excludes the rest).
 COPY models/ /app/models/
-COPY configs/ /app/configs/
-COPY pyproject.toml /app/
+COPY configs/app.yaml /app/configs/app.yaml
 
-# Set PYTHONPATH environment variable
-ENV PYTHONPATH=/app:/app/src
-ENV PYTHONUNBUFFERED=1
+ENV PYTHONPATH=/app/src PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 
-# Create non-root system user for security
-RUN adduser --system --group --no-create-home sentinel && \
-    chown -R sentinel:sentinel /app
-
+# Only the DuckDB folder is writable; code and models are not.
+RUN mkdir /app/data && chown sentinel:sentinel /app/data
 USER sentinel
 
-# Container healthcheck using lightweight GET /health endpoint
-HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=3 \
-  CMD curl -f http://localhost:${PORT:-8000}/health || exit 1
+EXPOSE 8000
+HEALTHCHECK --interval=15s --timeout=5s --start-period=40s --retries=3 \
+  CMD ["python", "-c", "import os, urllib.request; urllib.request.urlopen(f\"http://127.0.0.1:{os.getenv('PORT', '8000')}/health\", timeout=4)"]
 
-# Production server entrypoint with dynamic PORT support for cloud hosts (Render/Northflank/Koyeb)
-CMD ["sh", "-c", "exec uvicorn src.fraud_detection.api.app:app --host 0.0.0.0 --port ${PORT:-8000}"]
+# PORT is set by some hosting providers. Idle connections stay open longer than clients and proxies keep them, so that
+# a reused connection is not closed in the middle of a request.
+CMD ["sh", "-c", "exec uvicorn fraud_detection.api.app:app --host 0.0.0.0 --port ${PORT:-8000} --timeout-keep-alive 75"]

@@ -1,3 +1,5 @@
+> **Historical.** This document describes the previous interface. See [DESIGN.md](DESIGN.md) for the current app.
+
 # Phase 7.2 — Information Architecture, Screen States & Detailed User Flow Master UX Specification
 
 ---

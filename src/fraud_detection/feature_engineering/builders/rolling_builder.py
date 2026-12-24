@@ -1,7 +1,7 @@
 """
-RollingBuilder calculating lag transaction amounts and rolling window statistics (mean, std, min, max, sum, diffs).
+Lag and rolling-window features over the sender's previous amounts.
 """
-from typing import Any, Dict
+from typing import Dict
 
 import numpy as np
 
@@ -10,49 +10,30 @@ from fraud_detection.feature_engineering.builders.base_builder import BaseFeatur
 
 
 class RollingBuilder(BaseFeatureBuilder):
-    """Computes lag features and rolling window aggregate statistics over historical account transactions."""
+    """Computes lags and rolling statistics. As in training, an incomplete window yields 0."""
 
-    def build(self, transaction: RawTransaction, context: HistoricalContext) -> Dict[str, Any]:
-        amount_paid = transaction.Amount_Paid
-        sender_hist = context.sender_history
+    def build(self, transaction: RawTransaction, context: HistoricalContext) -> Dict[str, float]:
+        paid = transaction.Amount_Paid
+        amounts = context.sender.recent_amounts
 
-        if not sender_hist.empty and "Amount_Paid" in sender_hist.columns:
-            amounts = [float(v) for v in sender_hist["Amount_Paid"].values]
-        else:
-            amounts = []
+        def lag(n: int) -> float:
+            return float(amounts[-n]) if len(amounts) >= n else 0.0
 
-        # Lags
-        lag1 = float(amounts[-1]) if len(amounts) >= 1 else amount_paid
-        lag2 = float(amounts[-2]) if len(amounts) >= 2 else amount_paid
-        lag5 = float(amounts[-5]) if len(amounts) >= 5 else amount_paid
-
-        # Rolling 5
-        win5 = amounts[-5:] if amounts else [amount_paid]
-        rmean5 = float(np.mean(win5))
-        rstd5 = float(np.std(win5)) if len(win5) > 1 else 0.0
-        rmax5 = float(np.max(win5))
-        rmin5 = float(np.min(win5))
-        rsum5 = float(np.sum(win5))
-
-        # Rolling 20
-        win20 = amounts[-20:] if amounts else [amount_paid]
-        rmean20 = float(np.mean(win20))
-        rsum20 = float(np.sum(win20))
-
-        diff_lag1 = amount_paid - lag1
-        diff_roll5 = amount_paid - rmean5
+        last5 = np.asarray(amounts[-5:], dtype=float) if len(amounts) >= 5 else None
+        last20 = np.asarray(amounts[-20:], dtype=float) if len(amounts) >= 20 else None
+        mean5 = float(last5.mean()) if last5 is not None else 0.0
 
         return {
-            "numeric__lag_amount_1": lag1,
-            "numeric__lag_amount_2": lag2,
-            "numeric__lag_amount_5": lag5,
-            "numeric__rolling_mean_5": rmean5,
-            "numeric__rolling_mean_20": rmean20,
-            "numeric__rolling_std_5": rstd5,
-            "numeric__rolling_max_5": rmax5,
-            "numeric__rolling_min_5": rmin5,
-            "numeric__rolling_sum_5": rsum5,
-            "numeric__rolling_sum_20": rsum20,
-            "numeric__amount_diff_lag1": diff_lag1,
-            "numeric__amount_diff_rolling5": diff_roll5,
+            "numeric__lag_amount_1": lag(1),
+            "numeric__lag_amount_2": lag(2),
+            "numeric__lag_amount_5": lag(5),
+            "numeric__rolling_mean_5": mean5,
+            "numeric__rolling_mean_20": float(last20.mean()) if last20 is not None else 0.0,
+            "numeric__rolling_std_5": float(last5.std(ddof=1)) if last5 is not None else 0.0,
+            "numeric__rolling_max_5": float(last5.max()) if last5 is not None else 0.0,
+            "numeric__rolling_min_5": float(last5.min()) if last5 is not None else 0.0,
+            "numeric__rolling_sum_5": float(last5.sum()) if last5 is not None else 0.0,
+            "numeric__rolling_sum_20": float(last20.sum()) if last20 is not None else 0.0,
+            "numeric__amount_diff_lag1": paid - lag(1),
+            "numeric__amount_diff_rolling5": paid - mean5,
         }

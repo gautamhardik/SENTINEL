@@ -1,3 +1,5 @@
+> **Historical.** This document describes the previous interface. See [DESIGN.md](DESIGN.md) for the current app.
+
 # Phase 7.3 — Visual Design System, Typography, Color & Premium Art Direction Master Design Specification
 
 ---

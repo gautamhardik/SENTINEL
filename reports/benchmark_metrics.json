@@ -1,8 +1,20 @@
 {
-  "single_tx_latency_ms": 2600.234031677246,
-  "batch_100_latency_ms": 4.603147506713867,
-  "batch_1000_latency_ms": 9.363174438476562,
-  "batch_1000_per_tx_ms": 0.009363174438476562,
-  "peak_memory_mb": 3.966214179992676,
-  "tested_at": "2026-08-07 19:56:35"
+  "single_requests": 200,
+  "single_p50_ms": 42.45,
+  "single_p95_ms": 99.68,
+  "single_p99_ms": 175.38,
+  "stage_median_ms": {
+    "validation": 1.06,
+    "feature_engineering": 26.62,
+    "preprocessing": 0.79,
+    "model_scoring": 1.48,
+    "calibration": 0.24,
+    "explainability": 9.23
+  },
+  "batch_size": 100,
+  "batch_ms_per_transaction": 27.4,
+  "history_store": "postgresql",
+  "python": "3.11.15",
+  "system": "Windows",
+  "measured_at": "2026-12-24T13:10:47Z"
 }

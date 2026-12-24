@@ -305,7 +305,8 @@ class FeatureEngineer:
         df = df.with_columns([
             pl.col("To_Account").shift(1).cum_count().over("From_Account").fill_null(0).alias("sender_out_degree"),
             pl.col("From_Account").shift(1).cum_count().over("To_Account").fill_null(0).alias("receiver_in_degree"),
-            pl.col("To_Account").shift(1).n_unique().over("From_Account").fill_null(0).alias("unique_counterparties")
+            (pl.struct("From_Account", "To_Account").is_first_distinct().cast(pl.UInt32).cum_sum().over("From_Account")
+             - pl.struct("From_Account", "To_Account").is_first_distinct().cast(pl.UInt32)).alias("unique_counterparties")
         ])
 
         self.register_feature("sender_out_degree", "Network", "Stage 7: Network Features", "UInt32", "offline", False, ["From_Account"], "graph_out_degree", "Sender graph out-degree prior to T.", "Medium")
@@ -536,7 +537,6 @@ Phase 4 Feature Store Output ───► Phase 5 Model Training Input
     def _export_feature_health(self, df: pl.DataFrame, registry: List[Dict[str, Any]]) -> None:
         """Exports feature health audit CSV (feature_health.csv)."""
         health_records = []
-        target_col = self.config.get("target_column", "is_laundering")
         total_rows = df.height
 
         for feat in registry:
